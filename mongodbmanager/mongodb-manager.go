@@ -77,12 +77,35 @@ func (mongoDBConnection *MongoDBConnection) CheckHealth(ctx context.Context) err
 }
 
 func (mongoDBConnection *MongoDBConnection) CheckDatabaseAndCollectionExists(ctx context.Context) error {
+	if err := mongoDBConnection.ensureSubscriptionDetailsCollection(ctx); err != nil {
+		return err
+	}
 	if err := mongoDBConnection.ensureOpenCloudUsageCollections(ctx); err != nil {
 		return err
 	}
 	for dbName, collections := range databases {
 		err := mongoDBConnection.ensureCollectionsExist(ctx, dbName, collections)
 		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (mongoDBConnection *MongoDBConnection) ensureSubscriptionDetailsCollection(ctx context.Context) error {
+	database := mongoDBConnection.Client.Database(databaseSubscription)
+	existing, err := database.ListCollectionNames(ctx, bson.M{})
+	if err != nil {
+		return err
+	}
+	for _, name := range existing {
+		if name == collectionSubDetails {
+			return nil
+		}
+	}
+	if err := database.CreateCollection(ctx, collectionSubDetails); err != nil {
+		createdSinceList, listErr := database.ListCollectionNames(ctx, bson.M{"name": collectionSubDetails})
+		if listErr != nil || len(createdSinceList) == 0 {
 			return err
 		}
 	}

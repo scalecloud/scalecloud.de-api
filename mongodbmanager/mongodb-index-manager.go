@@ -3,6 +3,9 @@ package mongodbmanager
 import "context"
 
 func (mongoDBConnection *MongoDBConnection) EnsureIndexes(ctx context.Context) error {
+	if err := mongoDBConnection.ensureSubscriptionDetailsIndex(ctx); err != nil {
+		return err
+	}
 	err := mongoDBConnection.ensureSeatIndex(ctx)
 	if err != nil {
 		return err

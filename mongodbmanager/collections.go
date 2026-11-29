@@ -4,6 +4,7 @@ const (
 	databaseSubscription = "subscription"
 	collectionSeats      = "seats"
 	collectionSeatLocks  = "seat-reservation-locks"
+	collectionSubDetails = "subscription-details"
 
 	databaseProduct = "product"
 	collectionTrial = "trial"
@@ -24,7 +25,7 @@ const (
 )
 
 var databases = map[string][]string{
-	databaseSubscription: {collectionSeats},
+	databaseSubscription: {collectionSeats, collectionSubDetails},
 	databaseProduct:      {collectionTrial},
 	databaseStripe:       {collectionUsers},
 	databaseAuthentik:    {collectionAuthentikEvents},

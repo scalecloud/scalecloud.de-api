@@ -205,6 +205,8 @@ func (api *Api) initRoutes() {
 	dashboard.Use(api.authRequired)
 	{
 		dashboard.GET("/subscriptions", api.getSubscriptionsOverview)
+		dashboard.GET("/opencloud/subscriptions", api.getOpenCloudSubscriptionChoices)
+		dashboard.POST("/subscription/update-custom-name", api.updateSubscriptionCustomName)
 		dashboard.GET("/subscription/:id", api.getSubscriptionByID)
 		dashboard.GET("/subscription/:id/cancel-state", api.getCancelState)
 		dashboard.POST("/subscription/permission", api.GetMyPermission)

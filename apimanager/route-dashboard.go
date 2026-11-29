@@ -36,6 +36,38 @@ func (api *Api) getSubscriptionsOverview(c *gin.Context) {
 	api.writeReply(c, reply)
 }
 
+func (api *Api) getOpenCloudSubscriptionChoices(c *gin.Context) {
+	tokenDetails, err := api.handleTokenDetails(c)
+	if err != nil {
+		api.validateAndWriteReply(c, err, nil)
+		return
+	}
+	reply, err := api.paymentHandler.GetOpenCloudSubscriptionChoices(c, tokenDetails)
+	if err != nil {
+		api.validateAndWriteReply(c, err, nil)
+		return
+	}
+	for _, subscription := range reply {
+		if !api.validateReply(c, nil, subscription) {
+			return
+		}
+	}
+	api.writeReply(c, reply)
+}
+
+func (api *Api) updateSubscriptionCustomName(c *gin.Context) {
+	var request stripemanager.UpdateSubscriptionCustomNameRequest
+	tokenDetails, err := api.handleTokenDetails(c)
+	if err == nil && api.handleBind(c, &request) {
+		err = api.paymentHandler.UpdateSubscriptionCustomName(c, tokenDetails, request)
+		if err != nil {
+			api.validateAndWriteReply(c, err, nil)
+			return
+		}
+		api.validateAndWriteReply(c, nil, stripemanager.UpdateSubscriptionCustomNameReply{Success: true})
+	}
+}
+
 func (api *Api) getSubscriptionByID(c *gin.Context) {
 	tokenDetails, err := api.handleTokenDetails(c)
 	if err == nil {

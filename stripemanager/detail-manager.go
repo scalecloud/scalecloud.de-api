@@ -12,9 +12,14 @@ import (
 )
 
 func (paymentHandler *PaymentHandler) GetSubscriptionDetailByID(c context.Context, tokenDetails authmanager.TokenDetails, subscriptionID string) (SubscriptionDetailReply, error) {
-	err := paymentHandler.MongoDBConnection.HasPermission(c, tokenDetails, subscriptionID, []mongodbmanager.Role{mongodbmanager.RoleBilling, mongodbmanager.RoleUser, mongodbmanager.RoleAdministrator})
-	if err != nil {
-		return SubscriptionDetailReply{}, err
+	if err := paymentHandler.MongoDBConnection.HasPermission(c, tokenDetails, subscriptionID, []mongodbmanager.Role{mongodbmanager.RoleBilling, mongodbmanager.RoleUser, mongodbmanager.RoleAdministrator}); err != nil {
+		member, memberErr := paymentHandler.MongoDBConnection.GetOpenCloudMember(c, subscriptionID, tokenDetails.UID)
+		if memberErr != nil {
+			return SubscriptionDetailReply{}, memberErr
+		}
+		if !canViewOpenCloudSubscriptionDetail(member) {
+			return SubscriptionDetailReply{}, err
+		}
 	}
 	stripe.Key = paymentHandler.StripeConnection.Key
 	subscription, err := paymentHandler.StripeConnection.GetSubscriptionByID(c, subscriptionID)
@@ -26,7 +31,24 @@ func (paymentHandler *PaymentHandler) GetSubscriptionDetailByID(c context.Contex
 	if err != nil {
 		return SubscriptionDetailReply{}, err
 	}
+	subscriptionDetailReply.CustomName, err = paymentHandler.MongoDBConnection.GetSubscriptionCustomName(c, subscriptionID)
+	if err != nil {
+		return SubscriptionDetailReply{}, err
+	}
+	subscriptionDetailReply.CanEditCustomName, err = paymentHandler.canManageSubscriptionCustomName(c, tokenDetails.UID, subscriptionID)
+	if err != nil {
+		return SubscriptionDetailReply{}, err
+	}
 	return subscriptionDetailReply, nil
+}
+
+func canViewOpenCloudSubscriptionDetail(member mongodbmanager.OpenCloudMember) bool {
+	return member.SubscriptionID != "" &&
+		(member.Status == "" || member.Status == mongodbmanager.OpenCloudMemberActive) &&
+		mongodbmanager.ContainsOpenCloudRole(member, []mongodbmanager.OpenCloudRole{
+			mongodbmanager.OpenCloudRoleAdministrator,
+			mongodbmanager.OpenCloudRoleBilling,
+		})
 }
 
 func (paymentHandler *PaymentHandler) GetCancelState(c context.Context, tokenDetails authmanager.TokenDetails, subscriptionID string) (CancelStateReply, error) {
@@ -77,6 +99,7 @@ func (stripeConnection *StripeConnection) mapSubscriptionItemToSubscriptionDetai
 		return SubscriptionDetailReply{}, errors.New("ProductType not found")
 	}
 	reply.ProductType = productType
+	reply.StorageUnit = metaData["storageUnit"]
 
 	reply.UserCount = subscription.Items.Data[0].Quantity
 

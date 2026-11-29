@@ -64,6 +64,7 @@ func TestOpenCloudInvitationClaimLifecycleUsesMemberCollection(t *testing.T) {
 	if err := connection.ensureOpenCloudUsageCollections(ctx); err != nil {
 		t.Fatalf("ensure OpenCloud collections: %v", err)
 	}
+
 	subscriptionID := fmt.Sprintf("opencloud-invite-%d", time.Now().UnixNano())
 	tokenHash := fmt.Sprintf("token-%d", time.Now().UnixNano())
 	collection := connection.Client.Database(databaseOpenCloud).Collection(collectionOpenCloudMembers)
@@ -94,5 +95,38 @@ func TestOpenCloudInvitationClaimLifecycleUsesMemberCollection(t *testing.T) {
 	active, err := connection.GetOpenCloudMember(ctx, subscriptionID, claiming.UID)
 	if err != nil || active.Status != OpenCloudMemberActive || active.InvitationTokenHash != "" {
 		t.Fatalf("claimed member = %+v, %v", active, err)
+	}
+}
+
+func TestGetOpenCloudAdminSubscriptionIDsByUIDReturnsOnlyUniqueActiveMemberships(t *testing.T) {
+	connection, ctx := newTestMongoDBConnection(t)
+	if err := connection.ensureOpenCloudUsageCollections(ctx); err != nil {
+		t.Fatalf("ensure OpenCloud collections: %v", err)
+	}
+	subscriptionID := fmt.Sprintf("opencloud-membership-%d", time.Now().UnixNano())
+	collection := connection.Client.Database(databaseOpenCloud).Collection(collectionOpenCloudMembers)
+	t.Cleanup(func() {
+		cleanupContext, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_, _ = collection.DeleteMany(cleanupContext, bson.M{"subscriptionID": bson.M{"$in": []string{subscriptionID, subscriptionID + "-other", subscriptionID + "-pending", subscriptionID + "-claiming", subscriptionID + "-billing"}}})
+	})
+	for _, member := range []OpenCloudMember{
+		{SubscriptionID: subscriptionID, UID: "member-uid", EMail: "one@example.com", Roles: []OpenCloudRole{OpenCloudRoleAdministrator}, Status: OpenCloudMemberActive},
+		{SubscriptionID: subscriptionID + "-other", UID: "member-uid", EMail: "two@example.com", Roles: []OpenCloudRole{OpenCloudRoleAdministrator}, Status: OpenCloudMemberActive},
+		{SubscriptionID: subscriptionID + "-pending", UID: "member-uid", EMail: "three@example.com", Roles: []OpenCloudRole{OpenCloudRoleAdministrator}, Status: OpenCloudMemberPending},
+		{SubscriptionID: subscriptionID + "-claiming", UID: "member-uid", EMail: "five@example.com", Roles: []OpenCloudRole{OpenCloudRoleAdministrator}, Status: OpenCloudMemberClaiming},
+		{SubscriptionID: subscriptionID + "-billing", UID: "member-uid", EMail: "four@example.com", Roles: []OpenCloudRole{OpenCloudRoleBilling}, Status: OpenCloudMemberActive},
+	} {
+		if _, err := collection.InsertOne(ctx, member); err != nil {
+			t.Fatalf("insert OpenCloud membership: %v", err)
+		}
+	}
+
+	got, err := connection.GetOpenCloudAdminSubscriptionIDsByUID(ctx, "member-uid")
+	if err != nil {
+		t.Fatalf("GetOpenCloudAdminSubscriptionIDsByUID(): %v", err)
+	}
+	if len(got) != 2 || got[0] != subscriptionID || got[1] != subscriptionID+"-other" {
+		t.Fatalf("subscription IDs = %v; want two active memberships", got)
 	}
 }

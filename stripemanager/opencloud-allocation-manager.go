@@ -24,6 +24,7 @@ const openCloudAllocatedSpaceScope = "allocation"
 
 type OpenCloudAllocationOverviewReply struct {
 	SubscriptionID string                    `json:"subscriptionID" validate:"required"`
+	CustomName     string                    `json:"customName,omitempty"`
 	TotalQuantity  int64                     `json:"totalQuantity" validate:"gte=1"`
 	StorageAmount  int64                     `json:"storageAmount" validate:"gte=1"`
 	StorageUnit    string                    `json:"storageUnit" validate:"required"`
@@ -169,6 +170,10 @@ func (paymentHandler *PaymentHandler) GetOpenCloudAllocationOverview(ctx context
 	if owner.SubscriptionID == "" {
 		return OpenCloudAllocationOverviewReply{}, errors.New("subscription owner member not found")
 	}
+	customName, err := paymentHandler.MongoDBConnection.GetSubscriptionCustomName(ctx, request.SubscriptionID)
+	if err != nil {
+		return OpenCloudAllocationOverviewReply{}, err
+	}
 	members, err := paymentHandler.MongoDBConnection.GetOpenCloudMembers(ctx, request.SubscriptionID)
 	if err != nil {
 		return OpenCloudAllocationOverviewReply{}, err
@@ -190,6 +195,7 @@ func (paymentHandler *PaymentHandler) GetOpenCloudAllocationOverview(ctx context
 
 	reply := OpenCloudAllocationOverviewReply{
 		SubscriptionID: request.SubscriptionID,
+		CustomName:     customName,
 		TotalQuantity:  capacity.quantity,
 		StorageAmount:  capacity.storageAmount,
 		StorageUnit:    capacity.storageUnit,
