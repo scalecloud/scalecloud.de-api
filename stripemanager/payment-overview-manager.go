@@ -20,7 +20,10 @@ func (paymentHandler *PaymentHandler) GetPaymentMethodOverview(c context.Context
 	}
 	stripe.Key = paymentHandler.StripeConnection.Key
 	if cus.InvoiceSettings == nil {
-		return PaymentMethodOverviewReply{}, errors.New("InvoiceSettings not found")
+		return PaymentMethodOverviewReply{
+			HasValidPaymentMethod: BoolPointer(false),
+			Type:                  "None",
+		}, nil
 	}
 	defaultPaymentMethod := cus.InvoiceSettings.DefaultPaymentMethod
 	if defaultPaymentMethod == nil {

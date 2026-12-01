@@ -242,6 +242,8 @@ func (api *Api) initRoutes() {
 	{
 		checkoutIntegration.POST("/create-checkout-subscription", api.createCheckoutSubscription)
 		checkoutIntegration.POST("/get-checkout-product", api.getCheckoutProduct)
+		checkoutIntegration.POST("/get-checkout-preview", api.getCheckoutPreview)
+		checkoutIntegration.POST("/get-checkout-subscription-status", api.getCheckoutSubscriptionStatus)
 	}
 	checkoutSetupIntent := api.router.Group("/checkout-setup-intent")
 	checkoutSetupIntent.Use(api.authRequired)

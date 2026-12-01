@@ -61,6 +61,23 @@ func (mongoDBConnection *MongoDBConnection) SetSubscriptionCustomName(ctx contex
 	return err
 }
 
+func (mongoDBConnection *MongoDBConnection) SetSubscriptionAllocationPlan(ctx context.Context, subscriptionID, allocationPlan string) error {
+	if subscriptionID == "" || allocationPlan == "" {
+		return errors.New("subscription ID and allocation plan are required")
+	}
+	if len(allocationPlan) > 4096 {
+		return errors.New("subscription allocation plan is too long")
+	}
+	collection, err := mongoDBConnection.getCollection(ctx, databaseSubscription, collectionSubDetails)
+	if err != nil {
+		return err
+	}
+	_, err = collection.UpdateOne(ctx, bson.M{"subscriptionID": subscriptionID},
+		bson.M{"$set": bson.M{"allocationPlan": allocationPlan}},
+		options.UpdateOne().SetUpsert(true))
+	return err
+}
+
 func (mongoDBConnection *MongoDBConnection) GetOpenCloudAdminSubscriptionIDsByUID(ctx context.Context, uid string) ([]string, error) {
 	if uid == "" {
 		return nil, errors.New("user UID is required")

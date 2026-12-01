@@ -7,9 +7,11 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
+	"github.com/scalecloud/scalecloud.de-api/authmanager"
 	"github.com/scalecloud/scalecloud.de-api/mongodbmanager"
 	"github.com/scalecloud/scalecloud.de-api/stripemanager"
 	"github.com/stripe/stripe-go/v87"
+	"github.com/stripe/stripe-go/v87/invoice"
 	"github.com/stripe/stripe-go/v87/subscription"
 	"github.com/stripe/stripe-go/v87/webhook"
 	"go.uber.org/zap"
@@ -85,6 +87,18 @@ func (api *Api) handleStripeWebhook(c *gin.Context) {
 		err := api.handleCustomerSubscriptionCreated(c, event)
 		if err != nil {
 			api.log.Error("Could not handle subscription created webhook", zap.String("event_type", string(event.Type)), zap.Error(err))
+			c.SecureJSON(http.StatusInternalServerError, gin.H{"message": err})
+		}
+	case "customer.subscription.updated":
+		err := api.handleCustomerSubscriptionUpdated(c, event)
+		if err != nil {
+			api.log.Error("Could not handle subscription updated webhook", zap.String("event_type", string(event.Type)), zap.Error(err))
+			c.SecureJSON(http.StatusInternalServerError, gin.H{"message": err})
+		}
+	case "invoice.paid":
+		err := api.handleInvoicePaid(c, event)
+		if err != nil {
+			api.log.Error("Could not handle paid invoice webhook", zap.String("event_type", string(event.Type)), zap.Error(err))
 			c.SecureJSON(http.StatusInternalServerError, gin.H{"message": err})
 		}
 	case "customer.subscription.deleted":
@@ -171,8 +185,108 @@ func (api *Api) handleSetupIntentSucceeded(c context.Context, event stripe.Event
 }
 
 func (api *Api) handleCustomerSubscriptionCreated(c context.Context, event stripe.Event) error {
-	err := api.handleAddingTrialUsed(c, event)
+	var sub stripe.Subscription
+	if err := json.Unmarshal(event.Data.Raw, &sub); err != nil {
+		return err
+	}
+	if err := api.validate.Struct(sub); err != nil {
+		return err
+	}
+	return api.provisionCheckoutSubscription(c, &sub, nil)
+}
+
+func (api *Api) handleCustomerSubscriptionUpdated(c context.Context, event stripe.Event) error {
+	var sub stripe.Subscription
+	if err := json.Unmarshal(event.Data.Raw, &sub); err != nil {
+		return err
+	}
+	if err := api.validate.Struct(sub); err != nil {
+		return err
+	}
+	return api.provisionCheckoutSubscription(c, &sub, nil)
+}
+
+func (api *Api) handleInvoicePaid(c context.Context, event stripe.Event) error {
+	var paidInvoice stripe.Invoice
+	if err := json.Unmarshal(event.Data.Raw, &paidInvoice); err != nil {
+		return err
+	}
+	if err := api.validate.Struct(paidInvoice); err != nil {
+		return err
+	}
+	if paidInvoice.Status != stripe.InvoiceStatusPaid || paidInvoice.Parent == nil ||
+		paidInvoice.Parent.SubscriptionDetails == nil ||
+		paidInvoice.Parent.SubscriptionDetails.Subscription == nil {
+		return nil
+	}
+
+	subscriptionID := paidInvoice.Parent.SubscriptionDetails.Subscription.ID
+	if subscriptionID == "" {
+		return nil
+	}
+	stripe.Key = api.paymentHandler.StripeConnection.Key
+	subscriptionParams := &stripe.SubscriptionParams{}
+	subscriptionParams.Context = c
+	sub, err := subscription.Get(subscriptionID, subscriptionParams)
 	if err != nil {
+		return err
+	}
+	return api.provisionCheckoutSubscription(c, sub, &paidInvoice)
+}
+
+func (api *Api) provisionCheckoutSubscription(c context.Context, sub *stripe.Subscription, paidInvoice *stripe.Invoice) error {
+	if sub == nil || sub.Metadata["authentik_subject"] == "" {
+		return nil
+	}
+	if sub.Status != stripe.SubscriptionStatusActive && sub.Status != stripe.SubscriptionStatusTrialing {
+		return nil
+	}
+	if sub.Status == stripe.SubscriptionStatusTrialing {
+		if err := api.recordTrialUsed(c, sub); err != nil {
+			return err
+		}
+	} else if paidInvoice == nil {
+		if sub.LatestInvoice == nil || sub.LatestInvoice.ID == "" {
+			api.log.Info("Checkout subscription is awaiting a paid invoice", zap.String("subscriptionID", sub.ID))
+			return nil
+		}
+		stripe.Key = api.paymentHandler.StripeConnection.Key
+		invoiceParams := &stripe.InvoiceParams{}
+		invoiceParams.Context = c
+		latestInvoice, err := invoice.Get(sub.LatestInvoice.ID, invoiceParams)
+		if err != nil {
+			return err
+		}
+		if latestInvoice.Status != stripe.InvoiceStatusPaid {
+			api.log.Info("Checkout subscription invoice is not paid yet", zap.String("subscriptionID", sub.ID))
+			return nil
+		}
+	} else if paidInvoice.Status != stripe.InvoiceStatusPaid {
+		return nil
+	}
+
+	productID := ""
+	if sub.Items != nil && len(sub.Items.Data) > 0 &&
+		sub.Items.Data[0].Price != nil && sub.Items.Data[0].Price.Product != nil {
+		productID = sub.Items.Data[0].Price.Product.ID
+	}
+	if productID == "" {
+		return errors.New("checkout subscription product is missing")
+	}
+	product, err := api.paymentHandler.StripeConnection.GetProduct(c, productID)
+	if err != nil {
+		return err
+	}
+	emailVerified := sub.Metadata["email_verified"] == "true"
+	tokenDetails := authmanager.TokenDetails{
+		UID:           sub.Metadata["authentik_subject"],
+		EMail:         sub.Metadata["customer_email"],
+		EmailVerified: emailVerified,
+	}
+	if tokenDetails.EMail == "" {
+		return errors.New("checkout subscription email metadata is missing")
+	}
+	if err := stripemanager.CreateCheckoutOwner(c, sub, tokenDetails, api.paymentHandler, stripemanager.ProductType(product.Metadata["productType"]), product.Metadata); err != nil {
 		return err
 	}
 	return nil
@@ -196,10 +310,20 @@ func (api *Api) handleAddingTrialUsed(c context.Context, event stripe.Event) err
 	if err != nil {
 		return err
 	}
+	return api.recordTrialUsed(c, &sub)
+}
+
+func (api *Api) recordTrialUsed(c context.Context, sub *stripe.Subscription) error {
+	if sub == nil {
+		return errors.New("subscription is required to record trial use")
+	}
 	status := sub.Status
 	if status != stripe.SubscriptionStatusTrialing {
 		api.log.Info("Subscription status is not trialing, no need for action.", zap.Any("status", status))
 		return nil
+	}
+	if sub.Items == nil || len(sub.Items.Data) == 0 {
+		return errors.New("subscription items are missing")
 	}
 	quantity := sub.Items.Data[0].Quantity
 	if quantity != 1 {
@@ -221,6 +345,9 @@ func (api *Api) handleAddingTrialUsed(c context.Context, event stripe.Event) err
 	productType, ok := metaDataProduct["productType"]
 	if !ok {
 		return errors.New("productType not found for product: " + prod.ID)
+	}
+	if sub.Customer == nil || sub.Customer.ID == "" {
+		return errors.New("subscription customer is missing")
 	}
 	cus, err := stripemanager.GetCustomerByID(c, sub.Customer.ID)
 	if err != nil {
@@ -256,6 +383,22 @@ func (api *Api) handleAddingTrialUsed(c context.Context, event stripe.Event) err
 		PaymentCardFingerprint: cardFingerprint,
 		PaymentPayPalEMail:     paypalPayerEmail,
 		PaymentSEPAFingerprint: sepaDebitFingerprint,
+	}
+	existingTrial, err := api.paymentHandler.MongoDBConnection.GetTrial(c, mongodbmanager.TrialFilter{
+		ProductType:            productType,
+		CustomerID:             cus.ID,
+		PaymentCardFingerprint: cardFingerprint,
+		PaymentPayPalEMail:     paypalPayerEmail,
+		PaymentSEPAFingerprint: sepaDebitFingerprint,
+	})
+	if err != nil {
+		return err
+	}
+	if existingTrial.SubscriptionID == sub.ID {
+		return nil
+	}
+	if existingTrial.SubscriptionID != "" {
+		return errors.New("customer already has a recorded trial for this product type")
 	}
 	err = api.paymentHandler.MongoDBConnection.CreateTrial(c, trial)
 	if err != nil {

@@ -34,6 +34,17 @@ func TestSubscriptionCustomNameRoundTripsAndCanBeReset(t *testing.T) {
 	if got, err := connection.GetSubscriptionCustomName(ctx, subscriptionID); err != nil || got != "" {
 		t.Fatalf("reset custom name = %q, %v; want empty", got, err)
 	}
+	allocationPlan := "o1,u2,s3"
+	if err := connection.SetSubscriptionAllocationPlan(ctx, subscriptionID, allocationPlan); err != nil {
+		t.Fatalf("set subscription allocation plan: %v", err)
+	}
+	var details SubscriptionDetails
+	if err := collection.FindOne(ctx, bson.M{"subscriptionID": subscriptionID}).Decode(&details); err != nil {
+		t.Fatalf("read subscription details: %v", err)
+	}
+	if details.AllocationPlan != allocationPlan {
+		t.Fatalf("allocation plan = %q, want %q", details.AllocationPlan, allocationPlan)
+	}
 }
 
 func TestSetSubscriptionCustomNameRejectsLongValues(t *testing.T) {

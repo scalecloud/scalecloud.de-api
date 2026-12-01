@@ -2,13 +2,17 @@ package stripemanager
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 
 	"github.com/scalecloud/scalecloud.de-api/authmanager"
 	"github.com/scalecloud/scalecloud.de-api/mongodbmanager"
 	"github.com/stripe/stripe-go/v87"
+	"github.com/stripe/stripe-go/v87/invoice"
 	"github.com/stripe/stripe-go/v87/subscription"
 	"go.uber.org/zap"
 )
@@ -16,6 +20,9 @@ import (
 func (paymentHandler *PaymentHandler) CreateCheckoutSubscription(c context.Context, tokenDetails authmanager.TokenDetails, checkoutCreateSubscriptionRequest CheckoutCreateSubscriptionRequest) (CheckoutCreateSubscriptionReply, error) {
 	if checkoutCreateSubscriptionRequest.Quantity < 1 || checkoutCreateSubscriptionRequest.Quantity > 999 {
 		return CheckoutCreateSubscriptionReply{}, errors.New("quantity must be between 1 and 999")
+	}
+	if !isValidCheckoutID(checkoutCreateSubscriptionRequest.CheckoutID) {
+		return CheckoutCreateSubscriptionReply{}, errors.New("checkoutID must be a UUID")
 	}
 	stripe.Key = paymentHandler.StripeConnection.Key
 	price, err := paymentHandler.StripeConnection.GetPrice(c, checkoutCreateSubscriptionRequest.ProductID)
@@ -34,48 +41,99 @@ func (paymentHandler *PaymentHandler) CreateCheckoutSubscription(c context.Conte
 	if err != nil {
 		return CheckoutCreateSubscriptionReply{}, err
 	}
+	productType := ProductType(product.Metadata["productType"])
+	if productType != ProductOpenCloud && productType != ProductSynology {
+		return CheckoutCreateSubscriptionReply{}, errors.New("unsupported checkout product type")
+	}
+	if checkoutCreateSubscriptionRequest.AllocationPlan != "" {
+		if productType != ProductOpenCloud {
+			return CheckoutCreateSubscriptionReply{}, errors.New("allocationPlan is only supported for OpenCloud")
+		}
+		if err := validateOpenCloudAllocationPlan(checkoutCreateSubscriptionRequest.AllocationPlan, checkoutCreateSubscriptionRequest.Quantity); err != nil {
+			return CheckoutCreateSubscriptionReply{}, err
+		}
+	}
+	hasPreviousSubscription, existingCheckout, err := checkoutSubscriptionHistory(
+		c, cus.ID, checkoutCreateSubscriptionRequest.ProductID, checkoutCreateSubscriptionRequest.CheckoutID,
+	)
+	if err != nil {
+		return CheckoutCreateSubscriptionReply{}, err
+	}
+	if existingCheckout != nil && !checkoutSubscriptionMatchesRequest(
+		existingCheckout,
+		tokenDetails.UID,
+		checkoutCreateSubscriptionRequest.CheckoutID,
+		checkoutCreateSubscriptionRequest.ProductID,
+		checkoutCreateSubscriptionRequest.Quantity,
+		checkoutCreateSubscriptionRequest.AllocationPlan,
+	) {
+		return CheckoutCreateSubscriptionReply{}, errors.New("checkoutID was already used for a different order")
+	}
 
-	iTrialPeriodDays, err := paymentHandler.getTrialDaysForCustomer(c, checkoutCreateSubscriptionRequest.Quantity, paymentMethod, product, cus)
-	if err != nil {
-		return CheckoutCreateSubscriptionReply{}, err
-	}
-	subscriptionParams := &stripe.SubscriptionParams{
-		Customer: stripe.String(cus.ID),
-		Items: []*stripe.SubscriptionItemsParams{
-			{
-				Price:    stripe.String(price.ID),
-				Quantity: stripe.Int64(checkoutCreateSubscriptionRequest.Quantity),
+	var sub *stripe.Subscription
+	if existingCheckout != nil {
+		params := &stripe.SubscriptionParams{}
+		params.Context = c
+		params.AddExpand("latest_invoice.payments.data.payment.payment_intent")
+		sub, err = subscription.Get(existingCheckout.ID, params)
+	} else {
+		iTrialPeriodDays, _, trialErr := paymentHandler.trialForCheckout(
+			c, checkoutCreateSubscriptionRequest.Quantity, paymentMethod, product, cus, hasPreviousSubscription,
+		)
+		if trialErr != nil {
+			return CheckoutCreateSubscriptionReply{}, trialErr
+		}
+		subscriptionMetadata := map[string]string{
+			"authentik_subject": tokenDetails.UID,
+			"customer_email":    tokenDetails.EMail,
+			"email_verified":    strconv.FormatBool(tokenDetails.EmailVerified),
+			"product_type":      string(productType),
+			"checkout_id":       checkoutCreateSubscriptionRequest.CheckoutID,
+		}
+		for key, value := range checkoutAllocationPlanMetadata(checkoutCreateSubscriptionRequest.AllocationPlan) {
+			subscriptionMetadata[key] = value
+		}
+		subscriptionParams := &stripe.SubscriptionParams{
+			Customer:        stripe.String(cus.ID),
+			PaymentBehavior: stripe.String("default_incomplete"),
+			Metadata:        subscriptionMetadata,
+			Items: []*stripe.SubscriptionItemsParams{
+				{
+					Price:    stripe.String(price.ID),
+					Quantity: stripe.Int64(checkoutCreateSubscriptionRequest.Quantity),
+				},
 			},
-		},
+		}
+		subscriptionParams.Context = c
+		subscriptionParams.AddExpand("latest_invoice.payments.data.payment.payment_intent")
+		subscriptionParams.SetIdempotencyKey(checkoutSubscriptionIdempotencyKey(cus.ID, checkoutCreateSubscriptionRequest.CheckoutID))
+		if iTrialPeriodDays > 0 {
+			subscriptionParams.TrialPeriodDays = stripe.Int64(iTrialPeriodDays)
+		}
+		sub, err = subscription.New(subscriptionParams)
+		if err != nil {
+			paymentHandler.Log.Error("Error creating subscription", zap.Error(err))
+			return CheckoutCreateSubscriptionReply{}, err
+		}
 	}
-	if iTrialPeriodDays > 0 {
-		subscriptionParams.TrialPeriodDays = stripe.Int64(iTrialPeriodDays)
-	}
-	sub, err := subscription.New(subscriptionParams)
 	if err != nil {
-		paymentHandler.Log.Error("Error creating subscription", zap.Error(err))
 		return CheckoutCreateSubscriptionReply{}, err
+	}
+	if checkoutCreateSubscriptionRequest.AllocationPlan != "" {
+		if err := paymentHandler.MongoDBConnection.SetSubscriptionAllocationPlan(
+			c, sub.ID, checkoutCreateSubscriptionRequest.AllocationPlan,
+		); err != nil {
+			return CheckoutCreateSubscriptionReply{}, fmt.Errorf("store subscription allocation plan: %w", err)
+		}
 	}
 	paymentHandler.Log.Info("Subscription created.", zap.Any("subscriptionID", sub.ID), zap.Any("status", sub.Status))
 	switch sub.Status {
-	case stripe.SubscriptionStatusActive, stripe.SubscriptionStatusTrialing:
-		paymentHandler.Log.Info("Subscription is valid.")
-		if err := createSeat(c, sub, tokenDetails, paymentHandler, ProductType(product.Metadata["productType"]), product.Metadata); err != nil {
-			paymentHandler.Log.Error("Could not provision subscription owner", zap.Error(err))
-			_, cancelErr := subscription.Cancel(sub.ID, nil)
-			if cancelErr != nil {
-				paymentHandler.Log.Error("Could not cancel subscription after owner provisioning failed", zap.Error(cancelErr))
-			}
-			return CheckoutCreateSubscriptionReply{}, err
-		}
 	case stripe.SubscriptionStatusIncomplete, stripe.SubscriptionStatusIncompleteExpired:
-		paymentHandler.Log.Warn("First payment did not work. Subscription is incomplete.", zap.Any("subscriptionID", sub.ID), zap.Any("status", sub.Status))
+		paymentHandler.Log.Warn("Subscription requires payment confirmation.", zap.Any("subscriptionID", sub.ID), zap.Any("status", sub.Status))
+	case stripe.SubscriptionStatusActive, stripe.SubscriptionStatusTrialing:
+		paymentHandler.Log.Info("Subscription awaits verified webhook provisioning.", zap.String("subscriptionID", sub.ID))
 	default:
-		paymentHandler.Log.Error("Subscription should not get this status. Canceling subscription.", zap.Any("subscriptionID", sub.ID), zap.Any("status", sub.Status))
-		sub, err = subscription.Cancel(sub.ID, nil)
-		if err != nil {
-			paymentHandler.Log.Error("Error canceling subscription", zap.Error(err))
-		}
+		return CheckoutCreateSubscriptionReply{}, fmt.Errorf("unexpected subscription status %q", sub.Status)
 	}
 	checkoutSubscriptionModel := CheckoutCreateSubscriptionReply{
 		Status:         string(sub.Status),
@@ -84,12 +142,110 @@ func (paymentHandler *PaymentHandler) CreateCheckoutSubscription(c context.Conte
 		EMail:          tokenDetails.EMail,
 		TrialEnd:       sub.TrialEnd,
 	}
+	if sub.LatestInvoice != nil && sub.LatestInvoice.Payments != nil {
+		for _, invoicePayment := range sub.LatestInvoice.Payments.Data {
+			if invoicePayment.Payment != nil && invoicePayment.Payment.PaymentIntent != nil {
+				checkoutSubscriptionModel.ClientSecret = invoicePayment.Payment.PaymentIntent.ClientSecret
+				break
+			}
+		}
+	}
 	return checkoutSubscriptionModel, nil
 }
 
-func createSeat(c context.Context, sub *stripe.Subscription, tokenDetails authmanager.TokenDetails, paymentHandler *PaymentHandler, productType ProductType, productMetadata map[string]string) error {
+func checkoutSubscriptionIdempotencyKey(customerID, checkoutID string) string {
+	hash := sha256.Sum256([]byte(fmt.Sprintf("%s:%s", customerID, checkoutID)))
+	return "scalecloud-checkout-" + hex.EncodeToString(hash[:])
+}
+
+func (paymentHandler *PaymentHandler) GetCheckoutSubscriptionStatus(ctx context.Context, tokenDetails authmanager.TokenDetails, request CheckoutSubscriptionStatusRequest) (CheckoutSubscriptionStatusReply, error) {
+	if request.SubscriptionID == "" {
+		return CheckoutSubscriptionStatusReply{}, errors.New("subscriptionID is required")
+	}
+	customerID, err := paymentHandler.GetCustomerIDByUID(ctx, tokenDetails.UID)
+	if err != nil {
+		return CheckoutSubscriptionStatusReply{}, err
+	}
+	stripe.Key = paymentHandler.StripeConnection.Key
+	params := &stripe.SubscriptionParams{}
+	params.Context = ctx
+	params.AddExpand("latest_invoice.payments.data.payment.payment_intent")
+	sub, err := subscription.Get(request.SubscriptionID, params)
+	if err != nil {
+		return CheckoutSubscriptionStatusReply{}, err
+	}
+	if sub.Customer == nil || sub.Customer.ID != customerID {
+		return CheckoutSubscriptionStatusReply{}, errors.New("subscription does not belong to the authenticated customer")
+	}
+	if sub.Items == nil || len(sub.Items.Data) == 0 || sub.Items.Data[0].Price == nil ||
+		sub.Items.Data[0].Price.Product == nil || sub.Items.Data[0].Price.Product.ID == "" {
+		return CheckoutSubscriptionStatusReply{}, errors.New("subscription product is missing")
+	}
+	product, err := paymentHandler.StripeConnection.GetProduct(ctx, sub.Items.Data[0].Price.Product.ID)
+	if err != nil {
+		return CheckoutSubscriptionStatusReply{}, err
+	}
+	status := string(sub.Status)
+	if sub.Status == stripe.SubscriptionStatusActive {
+		if sub.LatestInvoice == nil || sub.LatestInvoice.ID == "" {
+			status = "processing"
+		} else if err := checkLatestInvoicePaid(ctx, sub.LatestInvoice.ID); err != nil {
+			if errors.Is(err, errCheckoutInvoiceNotPaid) {
+				status = "processing"
+			} else {
+				return CheckoutSubscriptionStatusReply{}, err
+			}
+		}
+	} else if sub.Status == stripe.SubscriptionStatusIncomplete && sub.LatestInvoice != nil && sub.LatestInvoice.ID != "" {
+		if err := checkLatestInvoicePaid(ctx, sub.LatestInvoice.ID); err != nil && !errors.Is(err, errCheckoutInvoiceNotPaid) {
+			return CheckoutSubscriptionStatusReply{}, err
+		} else if err == nil {
+			status = "processing"
+		}
+	}
+	return CheckoutSubscriptionStatusReply{
+		Status:         status,
+		SubscriptionID: sub.ID,
+		ProductName:    product.Name,
+		TrialEnd:       sub.TrialEnd,
+	}, nil
+}
+
+var errCheckoutInvoiceNotPaid = errors.New("latest checkout invoice is not paid")
+
+func checkLatestInvoicePaid(ctx context.Context, invoiceID string) error {
+	params := &stripe.InvoiceParams{}
+	params.Context = ctx
+	latestInvoice, err := invoice.Get(invoiceID, params)
+	if err != nil {
+		return err
+	}
+	if latestInvoice.Status != stripe.InvoiceStatusPaid {
+		return errCheckoutInvoiceNotPaid
+	}
+	return nil
+}
+
+func CreateCheckoutOwner(c context.Context, sub *stripe.Subscription, tokenDetails authmanager.TokenDetails, paymentHandler *PaymentHandler, productType ProductType, productMetadata map[string]string) error {
 	if sub == nil || sub.ID == "" {
 		return errors.New("subscription is required to provision its owner")
+	}
+	if productType == ProductOpenCloud {
+		member, err := paymentHandler.MongoDBConnection.GetOpenCloudMember(c, sub.ID, tokenDetails.UID)
+		if err != nil {
+			return err
+		}
+		if member.SubscriptionID != "" {
+			return nil
+		}
+	} else {
+		seat, err := paymentHandler.MongoDBConnection.GetSeat(c, sub.ID, tokenDetails.UID)
+		if err != nil {
+			return err
+		}
+		if seat.SubscriptionID != "" {
+			return nil
+		}
 	}
 	var initialStorageBytes int64
 	if productType == ProductOpenCloud {

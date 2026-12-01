@@ -24,7 +24,7 @@ func (stripeConnection *StripeConnection) GetPaymentMethod(c context.Context, pa
 
 func (stripeConnection *StripeConnection) GetDefaultPaymentMethod(c context.Context, cus *stripe.Customer) (*stripe.PaymentMethod, error) {
 	if cus.InvoiceSettings == nil {
-		return nil, errors.New("InvoiceSettings not found")
+		return nil, ErrDefaultPaymentMethodNotFound
 	}
 	defaultPaymentMethod := cus.InvoiceSettings.DefaultPaymentMethod
 	if defaultPaymentMethod == nil {
