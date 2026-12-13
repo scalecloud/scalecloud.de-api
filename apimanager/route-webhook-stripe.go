@@ -300,19 +300,6 @@ func (api *Api) handleCustomerSubscriptionDeleted(c context.Context, event strip
 	return nil
 }
 
-func (api *Api) handleAddingTrialUsed(c context.Context, event stripe.Event) error {
-	var sub stripe.Subscription
-	err := json.Unmarshal(event.Data.Raw, &sub)
-	if err != nil {
-		return err
-	}
-	err = api.validate.Struct(sub)
-	if err != nil {
-		return err
-	}
-	return api.recordTrialUsed(c, &sub)
-}
-
 func (api *Api) recordTrialUsed(c context.Context, sub *stripe.Subscription) error {
 	if sub == nil {
 		return errors.New("subscription is required to record trial use")

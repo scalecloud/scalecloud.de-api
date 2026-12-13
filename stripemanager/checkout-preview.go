@@ -239,7 +239,10 @@ func validateOpenCloudAllocationPlan(plan string, quantity int64) error {
 			return errors.New("allocationPlan contains an invalid allocation kind")
 		}
 		for _, digit := range entry[1:] {
-			if !(digit >= '0' && digit <= '9') && !(digit >= 'a' && digit <= 'z') && !(digit >= 'A' && digit <= 'Z') {
+			isAlphaNumeric := (digit >= '0' && digit <= '9') ||
+				(digit >= 'a' && digit <= 'z') ||
+				(digit >= 'A' && digit <= 'Z')
+			if !isAlphaNumeric {
 				return errors.New("allocationPlan contains an invalid quantity")
 			}
 		}
