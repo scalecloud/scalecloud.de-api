@@ -34,6 +34,17 @@ func (paymentHandler *PaymentHandler) GetSubscriptionsOverview(c context.Context
 		if err != nil {
 			return []SubscriptionOverviewReply{}, errors.New("subscription not found")
 		}
+		if subscriptionOverview.ProductType == string(ProductOpenCloud) {
+			members, err := paymentHandler.MongoDBConnection.GetOpenCloudMembers(c, subscriptionOverview.ID)
+			if err != nil {
+				return []SubscriptionOverviewReply{}, err
+			}
+			resources, err := paymentHandler.MongoDBConnection.GetOpenCloudResourcesBySubscription(c, subscriptionOverview.ID)
+			if err != nil {
+				return []SubscriptionOverviewReply{}, err
+			}
+			subscriptionOverview.UserCount, subscriptionOverview.SpaceCount = openCloudDashboardCounts(members, resources)
+		}
 		subscriptionOverview.CustomName, err = paymentHandler.MongoDBConnection.GetSubscriptionCustomName(c, subscriptionOverview.ID)
 		if err != nil {
 			return []SubscriptionOverviewReply{}, err
@@ -59,6 +70,24 @@ func subscriptionVisibleInDashboard(status stripe.SubscriptionStatus) bool {
 	default:
 		return true
 	}
+}
+
+func openCloudDashboardCounts(members []mongodbmanager.OpenCloudMember, resources []mongodbmanager.OpenCloudResourceRegistry) (int64, int64) {
+	var userCount int64
+	for _, member := range members {
+		switch member.Status {
+		case mongodbmanager.OpenCloudMemberActive, mongodbmanager.OpenCloudMemberPending, mongodbmanager.OpenCloudMemberClaiming:
+			userCount++
+		}
+	}
+
+	var spaceCount int64
+	for _, resource := range resources {
+		if resource.ResourceType == "space" && resource.Scope == openCloudAllocatedSpaceScope {
+			spaceCount++
+		}
+	}
+	return userCount, spaceCount
 }
 
 func (paymentHandler *PaymentHandler) canManageSubscriptionCustomName(ctx context.Context, uid, subscriptionID string) (bool, error) {
@@ -164,6 +193,7 @@ func (stripeConnection *StripeConnection) mapSubscriptionToSubscriptionOverview(
 	reply.ProductType = productType
 
 	reply.UserCount = subscription.Items.Data[0].Quantity
+	reply.SubscriptionQuantity = subscription.Items.Data[0].Quantity
 	reply.SubscriptionStatus = string(subscription.Status)
 	reply.CancelAtPeriodEnd = subscription.CancelAtPeriodEnd
 	return reply, nil

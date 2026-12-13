@@ -3,6 +3,7 @@ package stripemanager
 import (
 	"testing"
 
+	"github.com/scalecloud/scalecloud.de-api/mongodbmanager"
 	"github.com/stripe/stripe-go/v87"
 )
 
@@ -29,5 +30,27 @@ func TestSubscriptionVisibleInDashboard(t *testing.T) {
 				t.Errorf("subscriptionVisibleInDashboard(%q) = %t, want %t", test.status, got, test.want)
 			}
 		})
+	}
+}
+
+func TestOpenCloudDashboardCounts(t *testing.T) {
+	members := []mongodbmanager.OpenCloudMember{
+		{Status: mongodbmanager.OpenCloudMemberActive},
+		{Status: mongodbmanager.OpenCloudMemberPending},
+		{Status: mongodbmanager.OpenCloudMemberClaiming},
+		{Status: mongodbmanager.OpenCloudMemberStatus("removed")},
+	}
+	resources := []mongodbmanager.OpenCloudResourceRegistry{
+		{ResourceType: "space", Scope: openCloudAllocatedSpaceScope},
+		{ResourceType: "space", Scope: "project"},
+		{ResourceType: "user", Scope: openCloudAllocatedSpaceScope},
+	}
+
+	users, spaces := openCloudDashboardCounts(members, resources)
+	if users != 3 {
+		t.Errorf("user count = %d, want 3", users)
+	}
+	if spaces != 1 {
+		t.Errorf("space count = %d, want 1", spaces)
 	}
 }
