@@ -219,7 +219,6 @@ func (api *Api) initRoutes() {
 		dashboard.POST("/subscription/opencloud/usage/history", api.getOpenCloudUsageHistory)
 		dashboard.POST("/opencloud/overview", api.getOpenCloudAllocationOverview)
 		dashboard.POST("/opencloud/invite-user", api.inviteOpenCloudUser)
-		dashboard.POST("/opencloud/update-owner-storage", api.updateOpenCloudOwnerStorage)
 		dashboard.POST("/opencloud/update-user-storage", api.updateOpenCloudUserStorage)
 		dashboard.POST("/opencloud/update-user-roles", api.updateOpenCloudUserRoles)
 		dashboard.POST("/opencloud/remove-user", api.removeOpenCloudUser)

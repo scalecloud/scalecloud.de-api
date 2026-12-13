@@ -18,7 +18,6 @@ type OpenCloudSpaceReference struct {
 }
 
 type OpenCloudUsageRecord struct {
-	DriveID        string    `bson:"driveId,omitempty" json:"driveId,omitempty"`
 	ResourceType   string    `bson:"resourceType,omitempty" json:"resourceType,omitempty"`
 	ResourceID     string    `bson:"resourceID,omitempty" json:"resourceID,omitempty"`
 	SubscriptionID string    `bson:"subscriptionID,omitempty" json:"subscriptionID,omitempty"`
@@ -93,6 +92,7 @@ func (mongoDBConnection *MongoDBConnection) GetOpenCloudProjectSpaces(ctx contex
 	if err := mongoDBConnection.findDocuments(ctx, databaseOpenCloud, collectionOpenCloudMembers, bson.M{
 		"roles":            bson.M{"$in": []string{string(OpenCloudRoleOwner)}},
 		"openCloudDriveId": bson.M{"$exists": true, "$ne": ""},
+		"status":           OpenCloudMemberActive,
 	}, &owners, options.Find()); err != nil {
 		return nil, err
 	}
@@ -137,9 +137,6 @@ func (mongoDBConnection *MongoDBConnection) StoreOpenCloudDailyUsage(ctx context
 	}
 	resourceID := strings.TrimSpace(record.ResourceID)
 	if resourceID == "" {
-		resourceID = strings.TrimSpace(record.DriveID)
-	}
-	if resourceID == "" {
 		return errors.New("OpenCloud resource ID is required")
 	}
 	if strings.TrimSpace(record.ResourceType) == "" {
@@ -153,7 +150,6 @@ func (mongoDBConnection *MongoDBConnection) StoreOpenCloudDailyUsage(ctx context
 		}
 	}
 	record.ResourceID = resourceID
-	record.DriveID = resourceID
 	record.SampledAt = record.SampledAt.UTC()
 	record.Day = time.Date(record.SampledAt.Year(), record.SampledAt.Month(), record.SampledAt.Day(), 0, 0, 0, 0, time.UTC)
 	historyID := fmt.Sprintf("%s:%s:%s", record.ResourceType, record.ResourceID, record.Day.Format("2006-01-02"))
@@ -163,7 +159,6 @@ func (mongoDBConnection *MongoDBConnection) StoreOpenCloudDailyUsage(ctx context
 	}
 	document := bson.M{
 		"_id":            historyID,
-		"driveId":        record.DriveID,
 		"resourceType":   record.ResourceType,
 		"resourceID":     record.ResourceID,
 		"subscriptionID": record.SubscriptionID,
@@ -234,12 +229,12 @@ func (mongoDBConnection *MongoDBConnection) GetOpenCloudResourcesBySubscription(
 	return records, nil
 }
 
-func (mongoDBConnection *MongoDBConnection) GetOpenCloudUsageHistory(ctx context.Context, driveID string, from, to time.Time) ([]OpenCloudUsageRecord, error) {
-	if driveID == "" || from.IsZero() || to.IsZero() || !to.After(from) {
-		return nil, errors.New("OpenCloud drive ID and valid time range are required")
+func (mongoDBConnection *MongoDBConnection) GetOpenCloudUsageHistory(ctx context.Context, resourceID string, from, to time.Time) ([]OpenCloudUsageRecord, error) {
+	if resourceID == "" || from.IsZero() || to.IsZero() || !to.After(from) {
+		return nil, errors.New("OpenCloud resource ID and valid time range are required")
 	}
 	filter := bson.M{
-		"driveId": driveID,
+		"resourceID": resourceID,
 		"day": bson.M{
 			"$gte": from.UTC(),
 			"$lt":  to.UTC(),

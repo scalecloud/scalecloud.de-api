@@ -3,6 +3,7 @@ package mongodbmanager
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math"
 	"strings"
 	"time"
@@ -47,13 +48,19 @@ func (mongoDBConnection *MongoDBConnection) ensureOpenCloudMemberIndexes(ctx con
 
 func (mongoDBConnection *MongoDBConnection) CreateOpenCloudMember(ctx context.Context, member OpenCloudMember) error {
 	member.EMail = strings.ToLower(strings.TrimSpace(member.EMail))
-	if member.Status == "" {
-		member.Status = OpenCloudMemberActive
-	}
 	if err := ValidateStruct(member); err != nil {
 		return err
 	}
 	return mongoDBConnection.createDocument(ctx, databaseOpenCloud, collectionOpenCloudMembers, member)
+}
+
+func validateOpenCloudMemberStatus(status OpenCloudMemberStatus) error {
+	switch status {
+	case OpenCloudMemberActive, OpenCloudMemberPending, OpenCloudMemberClaiming:
+		return nil
+	default:
+		return fmt.Errorf("invalid OpenCloud member status %q", status)
+	}
 }
 
 func (mongoDBConnection *MongoDBConnection) CreatePendingOpenCloudMember(ctx context.Context, member OpenCloudMember) error {
@@ -96,8 +103,8 @@ func (mongoDBConnection *MongoDBConnection) GetOpenCloudMembers(ctx context.Cont
 		return nil, err
 	}
 	for i := range members {
-		if members[i].Status == "" {
-			members[i].Status = OpenCloudMemberActive
+		if err := validateOpenCloudMemberStatus(members[i].Status); err != nil {
+			return nil, err
 		}
 	}
 	return members, nil
@@ -127,6 +134,7 @@ func (mongoDBConnection *MongoDBConnection) GetOpenCloudOwner(ctx context.Contex
 	return mongoDBConnection.findOpenCloudMember(ctx, bson.M{
 		"subscriptionID": subscriptionID,
 		"roles":          bson.M{"$in": []string{string(OpenCloudRoleOwner)}},
+		"status":         OpenCloudMemberActive,
 	})
 }
 
@@ -142,8 +150,8 @@ func (mongoDBConnection *MongoDBConnection) findOpenCloudMember(ctx context.Cont
 	if err := result.Decode(&member); err != nil {
 		return OpenCloudMember{}, err
 	}
-	if member.Status == "" {
-		member.Status = OpenCloudMemberActive
+	if err := validateOpenCloudMemberStatus(member.Status); err != nil {
+		return OpenCloudMember{}, err
 	}
 	return member, nil
 }
@@ -249,10 +257,7 @@ func (mongoDBConnection *MongoDBConnection) GetActiveOpenCloudMembersByAuthentik
 	var members []OpenCloudMember
 	err := mongoDBConnection.findDocuments(ctx, databaseOpenCloud, collectionOpenCloudMembers, bson.M{
 		"authentikUserPk": userPK,
-		"$or": []bson.M{
-			{"status": OpenCloudMemberActive},
-			{"status": bson.M{"$exists": false}},
-		},
+		"status":          OpenCloudMemberActive,
 	}, &members, options.Find())
 	return members, err
 }
@@ -264,10 +269,7 @@ func (mongoDBConnection *MongoDBConnection) SetOpenCloudMemberUserID(ctx context
 	return mongoDBConnection.updateOpenCloudMember(ctx, bson.M{
 		"subscriptionID":  subscriptionID,
 		"authentikUserPk": userPK,
-		"$or": []bson.M{
-			{"status": OpenCloudMemberActive},
-			{"status": bson.M{"$exists": false}},
-		},
+		"status":          OpenCloudMemberActive,
 	}, bson.M{"$set": bson.M{"openCloudUserId": userID}}, "active OpenCloud member not found")
 }
 
@@ -278,6 +280,7 @@ func (mongoDBConnection *MongoDBConnection) SetOpenCloudOwnerDriveID(ctx context
 	return mongoDBConnection.updateOpenCloudMember(ctx, bson.M{
 		"subscriptionID": subscriptionID,
 		"roles":          bson.M{"$in": []string{string(OpenCloudRoleOwner)}},
+		"status":         OpenCloudMemberActive,
 	}, bson.M{"$set": bson.M{"openCloudDriveId": driveID}}, "OpenCloud subscription owner not found")
 }
 
@@ -295,16 +298,6 @@ func (mongoDBConnection *MongoDBConnection) SetOpenCloudMemberStorageBytes(ctx c
 	}
 	return mongoDBConnection.updateOpenCloudMember(ctx, filter,
 		bson.M{"$set": bson.M{"openCloudStorageBytes": storageBytes}}, "OpenCloud subscription member not found")
-}
-
-func (mongoDBConnection *MongoDBConnection) SetOpenCloudOwnerStorageBytes(ctx context.Context, subscriptionID string, storageBytes int64) error {
-	if subscriptionID == "" || storageBytes < 0 {
-		return errors.New("subscription ID and valid storage allocation are required")
-	}
-	return mongoDBConnection.updateOpenCloudMember(ctx, bson.M{
-		"subscriptionID": subscriptionID,
-		"roles":          bson.M{"$in": []string{string(OpenCloudRoleOwner)}},
-	}, bson.M{"$set": bson.M{"openCloudStorageBytes": storageBytes}}, "OpenCloud subscription owner not found")
 }
 
 func (mongoDBConnection *MongoDBConnection) UpdateOpenCloudMemberRoles(ctx context.Context, subscriptionID, uid string, roles []OpenCloudRole) error {
@@ -344,10 +337,7 @@ func (mongoDBConnection *MongoDBConnection) GetOpenCloudUserStorageBytes(ctx con
 	var members []OpenCloudMember
 	if err := mongoDBConnection.findDocuments(ctx, databaseOpenCloud, collectionOpenCloudMembers, bson.M{
 		"openCloudUserId": userID,
-		"$or": []bson.M{
-			{"status": OpenCloudMemberActive},
-			{"status": bson.M{"$exists": false}},
-		},
+		"status":          OpenCloudMemberActive,
 	}, &members, options.Find()); err != nil {
 		return 0, err
 	}
@@ -363,7 +353,7 @@ func (mongoDBConnection *MongoDBConnection) GetOpenCloudUserStorageBytes(ctx con
 
 func (mongoDBConnection *MongoDBConnection) HasOpenCloudPermission(ctx context.Context, tokenDetails authmanager.TokenDetails, subscriptionID string, requiredRoles []OpenCloudRole) error {
 	member, err := mongoDBConnection.GetOpenCloudMember(ctx, subscriptionID, tokenDetails.UID)
-	if err != nil || !ContainsOpenCloudRole(member, requiredRoles) {
+	if err != nil || member.Status != OpenCloudMemberActive || !ContainsOpenCloudRole(member, requiredRoles) {
 		mongoDBConnection.Log.Warn("user with UID " + tokenDetails.UID + " tried to access OpenCloud subscription " + subscriptionID)
 		return errors.New("Forbidden")
 	}

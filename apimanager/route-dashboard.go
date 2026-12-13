@@ -182,15 +182,6 @@ func (api *Api) inviteOpenCloudUser(c *gin.Context) {
 	}
 }
 
-func (api *Api) updateOpenCloudOwnerStorage(c *gin.Context) {
-	var request stripemanager.OpenCloudUpdateOwnerStorageRequest
-	tokenDetails, err := api.handleTokenDetails(c)
-	if err == nil && api.handleBind(c, &request) {
-		reply, err := api.paymentHandler.UpdateOpenCloudOwnerStorage(c, tokenDetails, request)
-		api.validateAndWriteReply(c, err, reply)
-	}
-}
-
 func (api *Api) updateOpenCloudUserStorage(c *gin.Context) {
 	var request stripemanager.OpenCloudUpdateUserStorageRequest
 	tokenDetails, err := api.handleTokenDetails(c)

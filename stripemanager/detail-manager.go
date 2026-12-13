@@ -29,7 +29,7 @@ func (paymentHandler *PaymentHandler) GetSubscriptionDetailByID(c context.Contex
 }
 
 func canViewSynologySubscriptionDetail(seat mongodbmanager.Seat) bool {
-	return seat.SubscriptionID != ""
+	return seat.SubscriptionID != "" && seat.Status == mongodbmanager.SeatStatusActive
 }
 
 func (paymentHandler *PaymentHandler) getSubscriptionDetail(c context.Context, tokenDetails authmanager.TokenDetails, subscriptionID string) (SubscriptionDetailReply, error) {
@@ -56,7 +56,7 @@ func (paymentHandler *PaymentHandler) getSubscriptionDetail(c context.Context, t
 
 func canViewOpenCloudSubscriptionDetail(member mongodbmanager.OpenCloudMember) bool {
 	return member.SubscriptionID != "" &&
-		(member.Status == "" || member.Status == mongodbmanager.OpenCloudMemberActive) &&
+		member.Status == mongodbmanager.OpenCloudMemberActive &&
 		mongodbmanager.ContainsOpenCloudRole(member, []mongodbmanager.OpenCloudRole{
 			mongodbmanager.OpenCloudRoleAdministrator,
 			mongodbmanager.OpenCloudRoleBilling,

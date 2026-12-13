@@ -52,8 +52,19 @@ func TestSeatCanBePersistedWithoutPermissionRoles(t *testing.T) {
 		SubscriptionID: "sub-1",
 		EMail:          "person@example.com",
 		Roles:          []Role{},
+		Status:         SeatStatusActive,
 	})
 	if err != nil {
 		t.Fatalf("ValidateStruct(roleless seat) error = %v, want nil", err)
+	}
+}
+
+func TestSeatRequiresExplicitStatus(t *testing.T) {
+	if err := ValidateStruct(Seat{
+		SubscriptionID: "sub-1",
+		EMail:          "person@example.com",
+		Roles:          []Role{},
+	}); err == nil {
+		t.Fatal("ValidateStruct(seat without status) succeeded")
 	}
 }

@@ -89,10 +89,7 @@ func (mongoDBConnection *MongoDBConnection) GetOpenCloudAdminSubscriptionIDsByUI
 			string(OpenCloudRoleOwner),
 			string(OpenCloudRoleAdministrator),
 		}},
-		"$or": []bson.M{
-			{"status": OpenCloudMemberActive},
-			{"status": bson.M{"$exists": false}},
-		},
+		"status": OpenCloudMemberActive,
 	}, &members, options.Find())
 	if err != nil {
 		return nil, err

@@ -54,7 +54,7 @@ func (paymentHandler *PaymentHandler) canManageSubscriptionCustomName(ctx contex
 		return false, err
 	}
 	if member.SubscriptionID != "" {
-		if member.Status != "" && member.Status != mongodbmanager.OpenCloudMemberActive {
+		if member.Status != mongodbmanager.OpenCloudMemberActive {
 			return false, nil
 		}
 		return mongodbmanager.ContainsOpenCloudRole(member, []mongodbmanager.OpenCloudRole{mongodbmanager.OpenCloudRoleAdministrator}), nil
@@ -105,7 +105,7 @@ func (paymentHandler *PaymentHandler) UpdateSubscriptionCustomName(ctx context.C
 		return err
 	}
 	if member.SubscriptionID != "" {
-		if member.Status != "" && member.Status != mongodbmanager.OpenCloudMemberActive {
+		if member.Status != mongodbmanager.OpenCloudMemberActive {
 			return errors.New("Forbidden")
 		}
 		if err := paymentHandler.MongoDBConnection.HasOpenCloudPermission(ctx, tokenDetails, request.SubscriptionID, []mongodbmanager.OpenCloudRole{mongodbmanager.OpenCloudRoleAdministrator}); err != nil {

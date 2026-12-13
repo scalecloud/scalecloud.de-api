@@ -14,7 +14,7 @@ func (mongoDBConnection *MongoDBConnection) HasPermission(ctx context.Context, t
 		mongoDBConnection.Log.Warn("user with UID " + tokenDetails.UID + " tried to access subscriptionID " + subscriptionID + " error: " + err.Error())
 		return errors.New(http.StatusText(http.StatusForbidden))
 	}
-	if !ContainsRole(seat, requiredRoles) {
+	if seat.Status != SeatStatusActive || !ContainsRole(seat, requiredRoles) {
 		mongoDBConnection.Log.Warn("user with UID " + tokenDetails.UID + " is missing role " + " on subscriptionID " + subscriptionID)
 		return errors.New(http.StatusText(http.StatusForbidden))
 	}

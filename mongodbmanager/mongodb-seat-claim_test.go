@@ -78,7 +78,7 @@ func TestSeatClaimStateTransitions(t *testing.T) {
 	}
 }
 
-func TestGetActiveSeatsByAuthentikUserPKFiltersOnlyEligibleSeats(t *testing.T) {
+func TestGetActiveSeatsByAuthentikUserPKExcludesSeatsWithoutStatus(t *testing.T) {
 	connection, ctx := newTestMongoDBConnection(t)
 	collection := connection.Client.Database(databaseSubscription).Collection(collectionSeats)
 	userPK := int64(42)
@@ -131,11 +131,11 @@ func TestGetActiveSeatsByAuthentikUserPKFiltersOnlyEligibleSeats(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetActiveSeatsByAuthentikUserPK() error = %v", err)
 	}
-	if len(seats) != 2 {
-		t.Fatalf("GetActiveSeatsByAuthentikUserPK() returned %d seats, want 2", len(seats))
+	if len(seats) != 1 {
+		t.Fatalf("GetActiveSeatsByAuthentikUserPK() returned %d seats, want only the explicitly active seat", len(seats))
 	}
-	if seats[0].SubscriptionID == cleanupID+"-pending" || seats[1].SubscriptionID == cleanupID+"-pending" {
-		t.Fatalf("pending seat should be excluded: %+v", seats)
+	if seats[0].SubscriptionID != cleanupID+"-active" {
+		t.Fatalf("GetActiveSeatsByAuthentikUserPK() returned non-active seat: %+v", seats)
 	}
 
 	if _, err := connection.GetActiveSeatsByAuthentikUserPK(ctx, 0); err == nil || !strings.Contains(err.Error(), "authentik user ID is required") {

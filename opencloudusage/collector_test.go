@@ -41,18 +41,12 @@ func (fake *fakeMongoDB) UpsertOpenCloudResource(_ context.Context, resource mon
 }
 
 type fakeOpenCloud struct {
-	spaces       []opencloudmanager.Space
 	users        []opencloudmanager.User
 	spaceUsage   map[string]*opencloudmanager.SpaceUsage
 	userUsage    map[string]*opencloudmanager.SpaceUsage
 	spaceCalls   []string
 	userCalls    []string
-	listSpaceErr error
 	listUsersErr error
-}
-
-func (fake *fakeOpenCloud) ListProjectSpaces(context.Context) ([]opencloudmanager.Space, error) {
-	return fake.spaces, fake.listSpaceErr
 }
 
 func (fake *fakeOpenCloud) GetSpaceUsage(_ context.Context, driveID string) (*opencloudmanager.SpaceUsage, error) {
@@ -139,6 +133,26 @@ func TestCollectorSampleSkipsAlreadySampledProjectSpace(t *testing.T) {
 	}
 	if len(mongoDB.records) != 0 {
 		t.Errorf("stored records = %d, want 0", len(mongoDB.records))
+	}
+}
+
+func TestCollectorDoesNotSampleProjectSpacesWithoutMongoRegistrations(t *testing.T) {
+	mongoDB := &fakeMongoDB{
+		history: map[string][]mongodbmanager.OpenCloudUsageRecord{},
+	}
+	openCloud := &fakeOpenCloud{
+		spaceUsage: map[string]*opencloudmanager.SpaceUsage{},
+		userUsage:  map[string]*opencloudmanager.SpaceUsage{},
+	}
+
+	if err := NewCollector(mongoDB, openCloud).Sample(context.Background()); err != nil {
+		t.Fatalf("Sample() error = %v", err)
+	}
+	if len(openCloud.spaceCalls) != 0 {
+		t.Errorf("space usage calls = %v, want none without registered spaces", openCloud.spaceCalls)
+	}
+	if len(mongoDB.resources) != 0 {
+		t.Errorf("registered resources = %+v, want no project resources", mongoDB.resources)
 	}
 }
 

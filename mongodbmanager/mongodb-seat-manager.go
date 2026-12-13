@@ -3,6 +3,7 @@ package mongodbmanager
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -52,14 +53,20 @@ func (mongoDBConnection *MongoDBConnection) ensureSeatInvitationTokenIndex(ctx c
 }
 
 func (mongoDBConnection *MongoDBConnection) CreateSeat(ctx context.Context, seat Seat) error {
-	if seat.Status == "" {
-		seat.Status = SeatStatusActive
-	}
 	err := ValidateStruct(seat)
 	if err != nil {
 		return err
 	}
 	return mongoDBConnection.createDocument(ctx, databaseSubscription, collectionSeats, seat)
+}
+
+func validateSeatStatus(status SeatStatus) error {
+	switch status {
+	case SeatStatusActive, SeatStatusPending, SeatStatusClaiming:
+		return nil
+	default:
+		return fmt.Errorf("invalid seat status %q", status)
+	}
 }
 
 func (mongoDBConnection *MongoDBConnection) CreatePendingSeat(ctx context.Context, seat Seat) error {
@@ -97,8 +104,8 @@ func (mongoDBConnection *MongoDBConnection) GetSeats(ctx context.Context, subscr
 		return []Seat{}, err
 	}
 	for index := range seats {
-		if seats[index].Status == "" {
-			seats[index].Status = SeatStatusActive
+		if err := validateSeatStatus(seats[index].Status); err != nil {
+			return nil, err
 		}
 	}
 	return seats, nil
@@ -128,8 +135,8 @@ func (mongoDBConnection *MongoDBConnection) GetSeat(ctx context.Context, subscri
 	if decodeErr != nil {
 		return Seat{}, decodeErr
 	}
-	if seat.Status == "" {
-		seat.Status = SeatStatusActive
+	if err := validateSeatStatus(seat.Status); err != nil {
+		return Seat{}, err
 	}
 	return seat, nil
 }
@@ -149,8 +156,8 @@ func (mongoDBConnection *MongoDBConnection) GetSeatByEmail(ctx context.Context, 
 	if err := singleResult.Decode(&seat); err != nil {
 		return Seat{}, err
 	}
-	if seat.Status == "" {
-		seat.Status = SeatStatusActive
+	if err := validateSeatStatus(seat.Status); err != nil {
+		return Seat{}, err
 	}
 	return seat, nil
 }
@@ -158,6 +165,10 @@ func (mongoDBConnection *MongoDBConnection) GetSeatByEmail(ctx context.Context, 
 func (mongoDBConnection *MongoDBConnection) GetSeatByInvitationTokenHash(ctx context.Context, tokenHash string) (Seat, error) {
 	singleResult, err := mongoDBConnection.findOneDocument(ctx, databaseSubscription, collectionSeats, bson.M{
 		"invitationTokenHash": tokenHash,
+		"status": bson.M{"$in": []SeatStatus{
+			SeatStatusPending,
+			SeatStatusClaiming,
+		}},
 	})
 	if err != nil {
 		return Seat{}, err
@@ -168,9 +179,6 @@ func (mongoDBConnection *MongoDBConnection) GetSeatByInvitationTokenHash(ctx con
 	var seat Seat
 	if err := singleResult.Decode(&seat); err != nil {
 		return Seat{}, err
-	}
-	if seat.Status == "" {
-		seat.Status = SeatStatusActive
 	}
 	return seat, nil
 }
@@ -263,42 +271,13 @@ func (mongoDBConnection *MongoDBConnection) DeletePendingSeatByInvitationTokenHa
 	})
 }
 
-func (mongoDBConnection *MongoDBConnection) GetOwnerSeat(ctx context.Context, subscriptionID string) (Seat, error) {
-	if subscriptionID == "" {
-		return Seat{}, errors.New("subscription ID is empty")
-	}
-	filter := bson.M{
-		"subscriptionID": subscriptionID,
-		"roles": bson.M{
-			"$in": []string{string(RoleOwner)},
-		},
-	}
-	singleResult, err := mongoDBConnection.findOneDocument(ctx, databaseSubscription, collectionSeats, filter)
-	if err != nil {
-		mongoDBConnection.Log.Error("Error finding seat", zap.Error(err))
-		return Seat{}, errors.New("error finding seat")
-	}
-	if singleResult == nil {
-		return Seat{}, nil
-	}
-	var seat Seat
-	decodeErr := singleResult.Decode(&seat)
-	if decodeErr != nil {
-		return Seat{}, decodeErr
-	}
-	return seat, nil
-}
-
 func (mongoDBConnection *MongoDBConnection) GetActiveSeatsByAuthentikUserPK(ctx context.Context, userPK int64) ([]Seat, error) {
 	if userPK <= 0 {
 		return nil, errors.New("authentik user ID is required")
 	}
 	filter := bson.M{
 		"authentikUserPk": userPK,
-		"$or": []bson.M{
-			{"status": SeatStatusActive},
-			{"status": bson.M{"$exists": false}},
-		},
+		"status":          SeatStatusActive,
 	}
 	var seats []Seat
 	if err := mongoDBConnection.findDocuments(ctx, databaseSubscription, collectionSeats, filter, &seats, options.Find()); err != nil {
@@ -311,10 +290,7 @@ func (mongoDBConnection *MongoDBConnection) UpdateSeat(ctx context.Context, seat
 	filter := bson.M{
 		"subscriptionID": seat.SubscriptionID,
 		"uid":            seat.UID,
-		"$or": []bson.M{
-			{"status": SeatStatusActive},
-			{"status": bson.M{"$exists": false}},
-		},
+		"status":         SeatStatusActive,
 	}
 	update := bson.M{"$set": bson.M{
 		"email":         seat.EMail,

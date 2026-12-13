@@ -35,21 +35,6 @@ func GetCustomerByID(ctx context.Context, customerID string) (customerDetails *s
 	return customer, nil
 }
 
-func (paymentHandler *PaymentHandler) existsCustomerByUID(ctx context.Context, uid string) (bool, error) {
-	filter := mongodbmanager.User{
-		UID: uid,
-	}
-	userSearch, err := paymentHandler.MongoDBConnection.GetUser(ctx, filter)
-	if err != nil {
-		return false, err
-	}
-	customerID := userSearch.CustomerID
-	if customerID == "" {
-		return false, nil
-	}
-	return true, nil
-}
-
 func (paymentHandler *PaymentHandler) GetCustomerIDByUID(ctx context.Context, uid string) (string, error) {
 	filter := mongodbmanager.User{
 		UID: uid,

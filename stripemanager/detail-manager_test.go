@@ -31,12 +31,11 @@ func TestCanViewOpenCloudSubscriptionDetail(t *testing.T) {
 			want: true,
 		},
 		{
-			name: "owner with legacy status",
+			name: "owner with missing status",
 			member: mongodbmanager.OpenCloudMember{
 				SubscriptionID: "sub-1",
 				Roles:          []mongodbmanager.OpenCloudRole{mongodbmanager.OpenCloudRoleOwner},
 			},
-			want: true,
 		},
 		{
 			name: "inactive administrator",
@@ -77,10 +76,17 @@ func TestCanViewOpenCloudSubscriptionDetail(t *testing.T) {
 func TestCanViewSynologySubscriptionDetailDoesNotRequireRoles(t *testing.T) {
 	if !canViewSynologySubscriptionDetail(mongodbmanager.Seat{
 		SubscriptionID: "sub-1",
+		Status:         mongodbmanager.SeatStatusActive,
 	}) {
 		t.Fatal("a seat with no assigned roles should retain subscription detail access")
 	}
 	if canViewSynologySubscriptionDetail(mongodbmanager.Seat{}) {
 		t.Fatal("a missing seat should not have subscription detail access")
+	}
+	if canViewSynologySubscriptionDetail(mongodbmanager.Seat{
+		SubscriptionID: "sub-1",
+		Status:         mongodbmanager.SeatStatusPending,
+	}) {
+		t.Fatal("a pending seat should not have subscription detail access")
 	}
 }

@@ -8,7 +8,7 @@ import (
 	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
-func TestOpenCloudDailyUsageUpsertsOneRecordPerDriveAndDay(t *testing.T) {
+func TestOpenCloudDailyUsageUpsertsOneRecordPerResourceAndDay(t *testing.T) {
 	connection, ctx := newTestMongoDBConnection(t)
 	if err := connection.ensureOpenCloudUsageCollections(ctx); err != nil {
 		t.Fatalf("ensure usage collection: %v", err)
@@ -17,12 +17,12 @@ func TestOpenCloudDailyUsageUpsertsOneRecordPerDriveAndDay(t *testing.T) {
 	t.Cleanup(func() {
 		cleanupContext, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		_, _ = connection.Client.Database(databaseOpenCloud).Collection(collectionOpenCloudHistory).DeleteMany(cleanupContext, bson.M{"driveId": driveID})
+		_, _ = connection.Client.Database(databaseOpenCloud).Collection(collectionOpenCloudHistory).DeleteMany(cleanupContext, bson.M{"resourceID": driveID})
 	})
 
 	now := time.Now().UTC().Truncate(24 * time.Hour)
 	used, quota := int64(7), int64(100)
-	first := OpenCloudUsageRecord{DriveID: driveID, SubscriptionID: "sub-1", DriveType: "project", SampledAt: now, UsedBytes: &used, QuotaBytes: &quota}
+	first := OpenCloudUsageRecord{ResourceID: driveID, SubscriptionID: "sub-1", DriveType: "project", SampledAt: now, UsedBytes: &used, QuotaBytes: &quota}
 	if err := connection.StoreOpenCloudDailyUsage(ctx, first); err != nil {
 		t.Fatalf("store first daily sample: %v", err)
 	}
@@ -56,7 +56,7 @@ func TestOpenCloudStorageUsedBytesIncludesMembersAndManagedSpaces(t *testing.T) 
 	})
 
 	members := []any{
-		OpenCloudMember{SubscriptionID: subscriptionID, EMail: "owner@example.com", Roles: []OpenCloudRole{OpenCloudRoleOwner}, OpenCloudStorageBytes: 2_000_000_000_000},
+		OpenCloudMember{SubscriptionID: subscriptionID, EMail: "owner@example.com", Roles: []OpenCloudRole{OpenCloudRoleOwner}, Status: OpenCloudMemberActive, OpenCloudStorageBytes: 2_000_000_000_000},
 		OpenCloudMember{SubscriptionID: subscriptionID, EMail: "person@example.com", Roles: []OpenCloudRole{OpenCloudRoleBilling}, Status: OpenCloudMemberPending, OpenCloudStorageBytes: 1_000_000_000_000},
 	}
 	for _, member := range members {
@@ -76,11 +76,11 @@ func TestOpenCloudStorageUsedBytesIncludesMembersAndManagedSpaces(t *testing.T) 
 	if err := connection.UpsertOpenCloudResource(ctx, OpenCloudResourceRegistry{
 		SubscriptionID:    subscriptionID,
 		ResourceType:      "space",
-		ResourceID:        "legacy-drive",
+		ResourceID:        "owner-drive",
 		Scope:             "project",
 		StorageQuotaBytes: 9_000_000_000_000,
 	}); err != nil {
-		t.Fatalf("insert legacy space record: %v", err)
+		t.Fatalf("insert owner space record: %v", err)
 	}
 
 	usedBytes, err := connection.GetOpenCloudStorageUsedBytes(ctx, subscriptionID)
@@ -108,7 +108,8 @@ func TestGetOpenCloudProjectSpacesIncludesManagedSpaces(t *testing.T) {
 		SubscriptionID:   subscriptionID,
 		EMail:            "owner@example.com",
 		Roles:            []OpenCloudRole{OpenCloudRoleOwner},
-		OpenCloudDriveID: "legacy-drive",
+		Status:           OpenCloudMemberActive,
+		OpenCloudDriveID: "owner-drive",
 	}); err != nil {
 		t.Fatalf("insert owner member: %v", err)
 	}
@@ -132,7 +133,7 @@ func TestGetOpenCloudProjectSpacesIncludesManagedSpaces(t *testing.T) {
 			found[space.DriveID] = true
 		}
 	}
-	if !found["legacy-drive"] || !found["managed-drive"] {
+	if !found["owner-drive"] || !found["managed-drive"] {
 		t.Fatalf("project spaces = %+v, want both owner and managed drives", spaces)
 	}
 }

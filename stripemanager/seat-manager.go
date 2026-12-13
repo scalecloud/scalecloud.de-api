@@ -89,10 +89,14 @@ func (paymentHandler *PaymentHandler) GetSubscriptionUpdateSeat(c context.Contex
 	if err != nil {
 		return UpdateSeatDetailReply{}, err
 	}
-	if err := validateSeatUpdateRoles(request.SeatUpdated.Roles); err != nil {
+	selectedSeat, err := paymentHandler.MongoDBConnection.GetSeat(c, request.SeatUpdated.SubscriptionID, request.SeatUpdated.UID)
+	if err != nil {
 		return UpdateSeatDetailReply{}, err
 	}
-	err = paymentHandler.handleOwnerTransfer(c, tokenDetails, request.SeatUpdated)
+	if selectedSeat.SubscriptionID == "" {
+		return UpdateSeatDetailReply{}, errors.New("seat not found")
+	}
+	request.SeatUpdated.Roles, err = seatRolesWithImmutableOwner(selectedSeat, request.SeatUpdated.Roles)
 	if err != nil {
 		return UpdateSeatDetailReply{}, err
 	}
@@ -113,15 +117,25 @@ func (paymentHandler *PaymentHandler) GetSubscriptionUpdateSeat(c context.Contex
 	return reply, nil
 }
 
-func validateSeatUpdateRoles(roles []mongodbmanager.Role) error {
-	for _, role := range roles {
+func seatRolesWithImmutableOwner(existingSeat mongodbmanager.Seat, requestedRoles []mongodbmanager.Role) ([]mongodbmanager.Role, error) {
+	isOwner := mongodbmanager.ContainsRole(existingSeat, []mongodbmanager.Role{mongodbmanager.RoleOwner})
+	roles := make([]mongodbmanager.Role, 0, len(requestedRoles)+1)
+	for _, role := range requestedRoles {
 		switch role {
-		case mongodbmanager.RoleOwner, mongodbmanager.RoleAdministrator, mongodbmanager.RoleBilling:
+		case mongodbmanager.RoleOwner:
+			if !isOwner {
+				return nil, errors.New("owner role cannot be assigned to another user")
+			}
+		case mongodbmanager.RoleAdministrator, mongodbmanager.RoleBilling:
+			roles = append(roles, role)
 		default:
-			return errors.New("invalid role for updated seat")
+			return nil, errors.New("invalid role for updated seat")
 		}
 	}
-	return nil
+	if isOwner {
+		roles = append([]mongodbmanager.Role{mongodbmanager.RoleOwner}, roles...)
+	}
+	return roles, nil
 }
 
 func (paymentHandler *PaymentHandler) GetSubscriptionAddSeat(c context.Context, tokenDetails authmanager.TokenDetails, request AddSeatRequest) (AddSeatReply, error) {

@@ -18,7 +18,6 @@ type MongoDB interface {
 }
 
 type OpenCloud interface {
-	ListProjectSpaces(context.Context) ([]opencloudmanager.Space, error)
 	GetSpaceUsage(context.Context, string) (*opencloudmanager.SpaceUsage, error)
 	ListUsers(context.Context) ([]opencloudmanager.User, error)
 	GetUserDriveUsage(context.Context, string) (*opencloudmanager.SpaceUsage, error)
@@ -46,29 +45,6 @@ func (collector *Collector) Sample(ctx context.Context) error {
 		return err
 	}
 	var firstErr error
-	if len(spaces) == 0 {
-		discoveredSpaces, listErr := collector.openCloud.ListProjectSpaces(ctx)
-		if listErr == nil {
-			for _, space := range discoveredSpaces {
-				if space.ID == "" {
-					continue
-				}
-				spaces = append(spaces, mongodbmanager.OpenCloudSpaceReference{SubscriptionID: "", DriveID: space.ID})
-				if upsertErr := collector.mongoDB.UpsertOpenCloudResource(ctx, mongodbmanager.OpenCloudResourceRegistry{
-					SubscriptionID: "",
-					ResourceType:   "space",
-					ResourceID:     space.ID,
-					Scope:          "project",
-					DriveType:      space.DriveType,
-					LastSeenAt:     time.Now().UTC(),
-				}); upsertErr != nil && firstErr == nil {
-					firstErr = fmt.Errorf("register OpenCloud space %s: %w", space.ID, upsertErr)
-				}
-			}
-		} else if firstErr == nil {
-			firstErr = listErr
-		}
-	}
 	now := time.Now().UTC()
 	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
 	for _, space := range spaces {
@@ -90,7 +66,6 @@ func (collector *Collector) Sample(ctx context.Context) error {
 				SubscriptionID: space.SubscriptionID,
 				Scope:          "project",
 				DriveType:      "project",
-				DriveID:        space.DriveID,
 				SampledAt:      time.Now().UTC(),
 				UsedBytes:      usage.Used,
 				QuotaBytes:     usage.Total,
@@ -131,7 +106,6 @@ func (collector *Collector) Sample(ctx context.Context) error {
 					SubscriptionID: "",
 					Scope:          "personal",
 					DriveType:      "personal",
-					DriveID:        user.ID,
 					UserID:         user.ID,
 					UserEmail:      user.Mail,
 					SampledAt:      time.Now().UTC(),

@@ -28,19 +28,8 @@ type OpenCloudAllocationOverviewReply struct {
 	TotalQuantity  int64                     `json:"totalQuantity" validate:"gte=1"`
 	StorageAmount  int64                     `json:"storageAmount" validate:"gte=1"`
 	StorageUnit    string                    `json:"storageUnit" validate:"required"`
-	Owner          OpenCloudOwnerAllocation  `json:"owner" validate:"required"`
 	Users          []OpenCloudUserAllocation `json:"users" validate:"required"`
 	Spaces         []OpenCloudManagedSpace   `json:"spaces" validate:"required"`
-}
-
-type OpenCloudOwnerAllocation struct {
-	UID             string                          `json:"uid" validate:"required"`
-	Email           string                          `json:"email" validate:"required"`
-	Roles           []mongodbmanager.OpenCloudRole  `json:"roles" validate:"required"`
-	OpenCloudLinked bool                            `json:"openCloudLinked"`
-	StorageQuantity int64                           `json:"storageQuantity" validate:"gte=0"`
-	UsedQuantity    float64                         `json:"usedQuantity"`
-	DailyUsage      []OpenCloudAllocationUsagePoint `json:"dailyUsage" validate:"required"`
 }
 
 type OpenCloudUserAllocation struct {
@@ -82,11 +71,6 @@ type OpenCloudInviteUserRequest struct {
 	Email           string                         `json:"email" binding:"required,email" validate:"required,email"`
 	StorageQuantity int64                          `json:"storageQuantity" binding:"required,min=0" validate:"gte=0"`
 	Roles           []mongodbmanager.OpenCloudRole `json:"roles"`
-}
-
-type OpenCloudUpdateOwnerStorageRequest struct {
-	SubscriptionID  string `json:"subscriptionID" binding:"required" validate:"required"`
-	StorageQuantity int64  `json:"storageQuantity" binding:"required,min=0" validate:"gte=0"`
 }
 
 type OpenCloudUpdateUserStorageRequest struct {
@@ -164,13 +148,6 @@ func (paymentHandler *PaymentHandler) GetOpenCloudAllocationOverview(ctx context
 	if err != nil {
 		return OpenCloudAllocationOverviewReply{}, err
 	}
-	owner, err := paymentHandler.MongoDBConnection.GetOpenCloudOwner(ctx, request.SubscriptionID)
-	if err != nil {
-		return OpenCloudAllocationOverviewReply{}, err
-	}
-	if owner.SubscriptionID == "" {
-		return OpenCloudAllocationOverviewReply{}, errors.New("subscription owner member not found")
-	}
 	customName, err := paymentHandler.MongoDBConnection.GetSubscriptionCustomName(ctx, request.SubscriptionID)
 	if err != nil {
 		return OpenCloudAllocationOverviewReply{}, err
@@ -200,29 +177,13 @@ func (paymentHandler *PaymentHandler) GetOpenCloudAllocationOverview(ctx context
 		TotalQuantity:  capacity.quantity,
 		StorageAmount:  capacity.storageAmount,
 		StorageUnit:    capacity.storageUnit,
-		Owner: OpenCloudOwnerAllocation{
-			UID:             owner.UID,
-			Email:           owner.EMail,
-			Roles:           append([]mongodbmanager.OpenCloudRole{}, owner.Roles...),
-			OpenCloudLinked: owner.OpenCloudUserID != "",
-			StorageQuantity: owner.OpenCloudStorageBytes / capacity.unitBytes,
-			DailyUsage:      []OpenCloudAllocationUsagePoint{},
-		},
-		Users:  make([]OpenCloudUserAllocation, 0, len(members)),
-		Spaces: make([]OpenCloudManagedSpace, 0),
+		Users:          make([]OpenCloudUserAllocation, 0, len(members)),
+		Spaces:         make([]OpenCloudManagedSpace, 0),
 	}
-	uidByOpenCloudUserID := make(map[string]string, len(members)+1)
-	emailByOpenCloudUserID := make(map[string]string, len(members)+1)
-	if owner.OpenCloudUserID != "" {
-		uid := owner.UID
-		if uid == "" {
-			uid = owner.EMail
-		}
-		uidByOpenCloudUserID[owner.OpenCloudUserID] = uid
-		emailByOpenCloudUserID[owner.OpenCloudUserID] = owner.EMail
-	}
+	uidByOpenCloudUserID := make(map[string]string, len(members))
+	emailByOpenCloudUserID := make(map[string]string, len(members))
 	for _, member := range members {
-		if member.OpenCloudUserID == "" || (member.Status != "" && member.Status != mongodbmanager.OpenCloudMemberActive) {
+		if member.OpenCloudUserID == "" || member.Status != mongodbmanager.OpenCloudMemberActive {
 			continue
 		}
 		uid := member.UID
@@ -232,17 +193,8 @@ func (paymentHandler *PaymentHandler) GetOpenCloudAllocationOverview(ctx context
 		uidByOpenCloudUserID[member.OpenCloudUserID] = uid
 		emailByOpenCloudUserID[member.OpenCloudUserID] = member.EMail
 	}
-	if owner.OpenCloudUserID != "" {
-		reply.Owner.UsedQuantity, reply.Owner.DailyUsage, err = paymentHandler.openCloudDailyUsage(ctx, owner.OpenCloudUserID, capacity.unitBytes)
-		if err != nil {
-			return OpenCloudAllocationOverviewReply{}, err
-		}
-	}
 	for _, member := range members {
-		if mongodbmanager.ContainsOpenCloudRole(member, []mongodbmanager.OpenCloudRole{mongodbmanager.OpenCloudRoleOwner}) {
-			continue
-		}
-		if member.Status != "" && member.Status != mongodbmanager.OpenCloudMemberActive && member.Status != mongodbmanager.OpenCloudMemberPending && member.Status != mongodbmanager.OpenCloudMemberClaiming {
+		if member.Status != mongodbmanager.OpenCloudMemberActive && member.Status != mongodbmanager.OpenCloudMemberPending && member.Status != mongodbmanager.OpenCloudMemberClaiming {
 			continue
 		}
 		uid := member.UID
@@ -369,59 +321,6 @@ func (paymentHandler *PaymentHandler) InviteOpenCloudUser(ctx context.Context, t
 	)
 }
 
-func (paymentHandler *PaymentHandler) UpdateOpenCloudOwnerStorage(ctx context.Context, tokenDetails authmanager.TokenDetails, request OpenCloudUpdateOwnerStorageRequest) (OpenCloudAllocationMutationReply, error) {
-	if paymentHandler.OpenCloudConnection == nil {
-		return OpenCloudAllocationMutationReply{}, ErrOpenCloudUnavailable
-	}
-	if err := paymentHandler.MongoDBConnection.HasOpenCloudPermission(ctx, tokenDetails, request.SubscriptionID, []mongodbmanager.OpenCloudRole{mongodbmanager.OpenCloudRoleAdministrator}); err != nil {
-		return OpenCloudAllocationMutationReply{}, err
-	}
-	capacity, err := paymentHandler.openCloudSubscriptionCapacity(ctx, request.SubscriptionID)
-	if err != nil {
-		return OpenCloudAllocationMutationReply{}, err
-	}
-	newBytes, err := openCloudQuantityBytes(request.StorageQuantity, capacity.unitBytes)
-	if err != nil {
-		return OpenCloudAllocationMutationReply{}, err
-	}
-	err = paymentHandler.MongoDBConnection.WithOpenCloudAllocationLock(ctx, request.SubscriptionID, func() error {
-		owner, err := paymentHandler.MongoDBConnection.GetOpenCloudOwner(ctx, request.SubscriptionID)
-		if err != nil {
-			return err
-		}
-		if owner.SubscriptionID == "" {
-			return errors.New("subscription owner member not found")
-		}
-		usedBytes, err := paymentHandler.MongoDBConnection.GetOpenCloudStorageUsedBytes(ctx, request.SubscriptionID)
-		if err != nil {
-			return err
-		}
-		if err := validateOpenCloudReplacement(capacity.totalBytes, usedBytes, owner.OpenCloudStorageBytes, newBytes); err != nil {
-			return err
-		}
-		newUserBytes, err := paymentHandler.openCloudUserQuotaAfterReplacement(ctx, owner, newBytes)
-		if err != nil {
-			return err
-		}
-		if err := paymentHandler.MongoDBConnection.SetOpenCloudOwnerStorageBytes(ctx, request.SubscriptionID, newBytes); err != nil {
-			return err
-		}
-		if owner.OpenCloudUserID != "" {
-			if _, err := paymentHandler.OpenCloudConnection.SetUserDriveQuota(ctx, owner.OpenCloudUserID, newUserBytes); err != nil {
-				if rollbackErr := paymentHandler.MongoDBConnection.SetOpenCloudOwnerStorageBytes(ctx, request.SubscriptionID, owner.OpenCloudStorageBytes); rollbackErr != nil {
-					return fmt.Errorf("apply OpenCloud personal quota: %v; restore stored allocation: %w", err, rollbackErr)
-				}
-				return err
-			}
-		}
-		return nil
-	})
-	if err != nil {
-		return OpenCloudAllocationMutationReply{}, err
-	}
-	return OpenCloudAllocationMutationReply{SubscriptionID: request.SubscriptionID, Success: true}, nil
-}
-
 func (paymentHandler *PaymentHandler) UpdateOpenCloudUserStorage(ctx context.Context, tokenDetails authmanager.TokenDetails, request OpenCloudUpdateUserStorageRequest) (OpenCloudAllocationMutationReply, error) {
 	if paymentHandler.OpenCloudConnection == nil {
 		return OpenCloudAllocationMutationReply{}, ErrOpenCloudUnavailable
@@ -441,9 +340,6 @@ func (paymentHandler *PaymentHandler) UpdateOpenCloudUserStorage(ctx context.Con
 		member, err := paymentHandler.getOpenCloudMember(ctx, request.SubscriptionID, request.UID)
 		if err != nil {
 			return err
-		}
-		if mongodbmanager.ContainsOpenCloudRole(member, []mongodbmanager.OpenCloudRole{mongodbmanager.OpenCloudRoleOwner}) {
-			return errors.New("use owner storage allocation for the subscription owner")
 		}
 		usedBytes, err := paymentHandler.MongoDBConnection.GetOpenCloudStorageUsedBytes(ctx, request.SubscriptionID)
 		if err != nil {

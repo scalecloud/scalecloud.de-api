@@ -29,7 +29,7 @@ type OpenCloudMember struct {
 	EMail                 string                `bson:"email" json:"email" validate:"required"`
 	EMailVerified         *bool                 `bson:"emailVerified" json:"emailVerified"`
 	Roles                 []OpenCloudRole       `bson:"roles" json:"roles" validate:"required"`
-	Status                OpenCloudMemberStatus `bson:"status,omitempty" json:"status,omitempty"`
+	Status                OpenCloudMemberStatus `bson:"status" json:"status" validate:"required,oneof=active pending claiming"`
 	InvitationTokenHash   string                `bson:"invitationTokenHash,omitempty" json:"-"`
 	InvitationExpiresAt   *time.Time            `bson:"invitationExpiresAt,omitempty" json:"invitationExpiresAt,omitempty"`
 	AuthentikUserPK       int64                 `bson:"authentikUserPk,omitempty" json:"-"`

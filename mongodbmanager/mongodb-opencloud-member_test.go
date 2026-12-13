@@ -9,6 +9,22 @@ import (
 	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
+func TestOpenCloudMemberRequiresExplicitStatus(t *testing.T) {
+	member := OpenCloudMember{
+		SubscriptionID: "sub-1",
+		UID:            "owner-uid",
+		EMail:          "owner@example.com",
+		Roles:          []OpenCloudRole{OpenCloudRoleOwner},
+	}
+	if err := ValidateStruct(member); err == nil {
+		t.Fatal("ValidateStruct(member without status) succeeded")
+	}
+	member.Status = OpenCloudMemberActive
+	if err := ValidateStruct(member); err != nil {
+		t.Fatalf("ValidateStruct(active member) error = %v, want nil", err)
+	}
+}
+
 func TestOpenCloudMemberStoresAllocationAndIdentifiersSeparatelyFromSeats(t *testing.T) {
 	connection, ctx := newTestMongoDBConnection(t)
 	if err := connection.ensureOpenCloudUsageCollections(ctx); err != nil {
@@ -39,8 +55,8 @@ func TestOpenCloudMemberStoresAllocationAndIdentifiersSeparatelyFromSeats(t *tes
 	if err := connection.SetOpenCloudMemberUserID(ctx, subscriptionID, 99, "user-456"); err != nil {
 		t.Fatalf("SetOpenCloudMemberUserID() error = %v", err)
 	}
-	if err := connection.SetOpenCloudOwnerStorageBytes(ctx, subscriptionID, 1_000); err != nil {
-		t.Fatalf("SetOpenCloudOwnerStorageBytes() error = %v", err)
+	if err := connection.SetOpenCloudMemberStorageBytes(ctx, subscriptionID, "owner-uid", 1_000); err != nil {
+		t.Fatalf("SetOpenCloudMemberStorageBytes() error = %v", err)
 	}
 
 	updated, err := connection.GetOpenCloudOwner(ctx, subscriptionID)

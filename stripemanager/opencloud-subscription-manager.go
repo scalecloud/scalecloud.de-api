@@ -204,7 +204,7 @@ func (paymentHandler *PaymentHandler) loadOpenCloudUsage(ctx context.Context, su
 	}
 	seenUsers := make(map[string]struct{}, len(members))
 	for _, member := range members {
-		if member.Status != "" && member.Status != mongodbmanager.OpenCloudMemberActive {
+		if member.Status != mongodbmanager.OpenCloudMemberActive {
 			continue
 		}
 		if member.OpenCloudUserID == "" {
