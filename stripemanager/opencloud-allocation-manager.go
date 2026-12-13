@@ -36,6 +36,7 @@ type OpenCloudAllocationOverviewReply struct {
 type OpenCloudOwnerAllocation struct {
 	UID             string                          `json:"uid" validate:"required"`
 	Email           string                          `json:"email" validate:"required"`
+	Roles           []mongodbmanager.OpenCloudRole  `json:"roles" validate:"required"`
 	OpenCloudLinked bool                            `json:"openCloudLinked"`
 	StorageQuantity int64                           `json:"storageQuantity" validate:"gte=0"`
 	UsedQuantity    float64                         `json:"usedQuantity"`
@@ -202,6 +203,7 @@ func (paymentHandler *PaymentHandler) GetOpenCloudAllocationOverview(ctx context
 		Owner: OpenCloudOwnerAllocation{
 			UID:             owner.UID,
 			Email:           owner.EMail,
+			Roles:           append([]mongodbmanager.OpenCloudRole{}, owner.Roles...),
 			OpenCloudLinked: owner.OpenCloudUserID != "",
 			StorageQuantity: owner.OpenCloudStorageBytes / capacity.unitBytes,
 			DailyUsage:      []OpenCloudAllocationUsagePoint{},
@@ -488,16 +490,21 @@ func (paymentHandler *PaymentHandler) UpdateOpenCloudUserRoles(ctx context.Conte
 	if err != nil {
 		return OpenCloudAllocationMutationReply{}, err
 	}
-	if mongodbmanager.ContainsOpenCloudRole(member, []mongodbmanager.OpenCloudRole{mongodbmanager.OpenCloudRoleOwner}) {
-		return OpenCloudAllocationMutationReply{}, errors.New("subscription owner roles cannot be changed here")
-	}
 	if err := validateOpenCloudUserRoles(request.Roles); err != nil {
 		return OpenCloudAllocationMutationReply{}, err
 	}
-	if err := paymentHandler.MongoDBConnection.UpdateOpenCloudMemberRoles(ctx, request.SubscriptionID, request.UID, request.Roles); err != nil {
+	roles := openCloudRolesWithOwner(member, request.Roles)
+	if err := paymentHandler.MongoDBConnection.UpdateOpenCloudMemberRoles(ctx, request.SubscriptionID, request.UID, roles); err != nil {
 		return OpenCloudAllocationMutationReply{}, err
 	}
 	return OpenCloudAllocationMutationReply{SubscriptionID: request.SubscriptionID, Success: true}, nil
+}
+
+func openCloudRolesWithOwner(member mongodbmanager.OpenCloudMember, roles []mongodbmanager.OpenCloudRole) []mongodbmanager.OpenCloudRole {
+	if !mongodbmanager.ContainsOpenCloudRole(member, []mongodbmanager.OpenCloudRole{mongodbmanager.OpenCloudRoleOwner}) {
+		return roles
+	}
+	return append([]mongodbmanager.OpenCloudRole{mongodbmanager.OpenCloudRoleOwner}, roles...)
 }
 
 func validateOpenCloudUserRoles(roles []mongodbmanager.OpenCloudRole) error {

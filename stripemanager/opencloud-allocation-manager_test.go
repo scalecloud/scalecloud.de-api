@@ -70,6 +70,38 @@ func TestValidateOpenCloudUserRoles(t *testing.T) {
 	}
 }
 
+func TestOpenCloudRolesWithOwner(t *testing.T) {
+	requested := []mongodbmanager.OpenCloudRole{mongodbmanager.OpenCloudRoleBilling}
+	owner := mongodbmanager.OpenCloudMember{
+		Roles: []mongodbmanager.OpenCloudRole{
+			mongodbmanager.OpenCloudRoleOwner,
+			mongodbmanager.OpenCloudRoleAdministrator,
+		},
+	}
+
+	got := openCloudRolesWithOwner(owner, requested)
+	want := []mongodbmanager.OpenCloudRole{
+		mongodbmanager.OpenCloudRoleOwner,
+		mongodbmanager.OpenCloudRoleBilling,
+	}
+	if len(got) != len(want) {
+		t.Fatalf("owner roles = %v, want %v", got, want)
+	}
+	for index := range want {
+		if got[index] != want[index] {
+			t.Errorf("owner roles = %v, want %v", got, want)
+		}
+	}
+	if len(requested) != 1 || requested[0] != mongodbmanager.OpenCloudRoleBilling {
+		t.Fatalf("request roles were modified: %v", requested)
+	}
+
+	nonOwnerRoles := openCloudRolesWithOwner(mongodbmanager.OpenCloudMember{}, requested)
+	if len(nonOwnerRoles) != 1 || nonOwnerRoles[0] != mongodbmanager.OpenCloudRoleBilling {
+		t.Fatalf("non-owner roles = %v, want %v", nonOwnerRoles, requested)
+	}
+}
+
 func TestValidateOpenCloudInvitation(t *testing.T) {
 	tests := []struct {
 		name     string
