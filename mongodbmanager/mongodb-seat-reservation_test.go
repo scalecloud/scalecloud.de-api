@@ -52,7 +52,6 @@ func TestCreatePendingSeatWithinCapacitySerializesConcurrentReservations(t *test
 			seat := Seat{
 				SubscriptionID:      subscriptionID,
 				EMail:               fmt.Sprintf("user-%d@example.com", index),
-				Roles:               []Role{RoleUser},
 				InvitationTokenHash: fmt.Sprintf("test-token-%d", index),
 				InvitationExpiresAt: &expiresAt,
 			}

@@ -189,7 +189,7 @@ func TestCreateSeatInvitationReservesBeforeSendingAndBuildsEscapedLink(t *testin
 	dependencies, store, mailer := newInvitationCreateTestDependencies(nil, nil)
 	dependencies.stripe.(*fakeInvitationStripe).product.Name = "<Cloud & Storage>"
 
-	reply, err := createSeatInvitation(t.Context(), dependencies, "sub_123", " Person@Example.com ", []mongodbmanager.Role{mongodbmanager.RoleUser}, 3)
+	reply, err := createSeatInvitation(t.Context(), dependencies, "sub_123", " Person@Example.com ", nil, 3)
 	if err != nil {
 		t.Fatalf("create seat invitation: %v", err)
 	}
@@ -201,6 +201,9 @@ func TestCreateSeatInvitationReservesBeforeSendingAndBuildsEscapedLink(t *testin
 	}
 	if store.seat.Status != mongodbmanager.SeatStatusPending || store.seat.EMail != "person@example.com" || store.seat.InvitationTokenHash == "" || store.seat.InvitationExpiresAt == nil {
 		t.Fatalf("unexpected pending seat: %+v", store.seat)
+	}
+	if len(store.seat.Roles) != 0 {
+		t.Fatalf("roleless invitation unexpectedly assigned roles: %v", store.seat.Roles)
 	}
 	if remaining := time.Until(*store.seat.InvitationExpiresAt); remaining < seatInvitationLifetime-time.Minute || remaining > seatInvitationLifetime+time.Minute {
 		t.Fatalf("invitation lifetime is %s, want approximately %s", remaining, seatInvitationLifetime)
@@ -274,7 +277,7 @@ func TestCreateOpenCloudMemberInvitationAllowsRoleOnlyUserWithoutStorage(t *test
 func TestCreateSeatInvitationCleansPendingSeatWhenEmailFails(t *testing.T) {
 	sendErr := errors.New("smtp unavailable")
 	dependencies, store, mailer := newInvitationCreateTestDependencies(sendErr, nil)
-	_, err := createSeatInvitation(t.Context(), dependencies, "sub_123", "person@example.com", []mongodbmanager.Role{mongodbmanager.RoleUser}, 3)
+	_, err := createSeatInvitation(t.Context(), dependencies, "sub_123", "person@example.com", nil, 3)
 	if !errors.Is(err, sendErr) {
 		t.Fatalf("create seat invitation error = %v, want %v", err, sendErr)
 	}
@@ -296,7 +299,7 @@ func TestCreateSeatInvitationPreservesEmailErrorWhenCleanupFails(t *testing.T) {
 	dependencies, store, _ := newInvitationCreateTestDependencies(sendErr, nil)
 	store.cleanupErr = cleanupErr
 
-	if _, err := createSeatInvitation(t.Context(), dependencies, "sub_123", "person@example.com", []mongodbmanager.Role{mongodbmanager.RoleUser}, 3); !errors.Is(err, sendErr) {
+	if _, err := createSeatInvitation(t.Context(), dependencies, "sub_123", "person@example.com", nil, 3); !errors.Is(err, sendErr) {
 		t.Fatalf("create seat invitation error = %v, want original email error %v", err, sendErr)
 	}
 	if store.cleanupCalls != 1 {
@@ -308,7 +311,7 @@ func TestCreateSeatInvitationContinuesWhenStripeLookupFails(t *testing.T) {
 	dependencies, store, mailer := newInvitationCreateTestDependencies(nil, nil)
 	dependencies.stripe.(*fakeInvitationStripe).subscriptionErr = errors.New("Stripe unavailable")
 
-	reply, err := createSeatInvitation(t.Context(), dependencies, "sub_123", "person@example.com", []mongodbmanager.Role{mongodbmanager.RoleUser}, 3)
+	reply, err := createSeatInvitation(t.Context(), dependencies, "sub_123", "person@example.com", nil, 3)
 	if err != nil {
 		t.Fatalf("create invitation should continue without Stripe product details: %v", err)
 	}
@@ -323,7 +326,7 @@ func TestCreateSeatInvitationContinuesWhenStripeLookupFails(t *testing.T) {
 func TestCreateSeatInvitationStopsWhenCapacityReservationFails(t *testing.T) {
 	reservationErr := mongodbmanager.ErrSeatCapacityReached
 	dependencies, store, mailer := newInvitationCreateTestDependencies(nil, reservationErr)
-	if _, err := createSeatInvitation(t.Context(), dependencies, "sub_123", "person@example.com", []mongodbmanager.Role{mongodbmanager.RoleUser}, 3); !errors.Is(err, reservationErr) {
+	if _, err := createSeatInvitation(t.Context(), dependencies, "sub_123", "person@example.com", nil, 3); !errors.Is(err, reservationErr) {
 		t.Fatalf("create seat invitation error = %v, want %v", err, reservationErr)
 	}
 	if store.createCalls != 1 || mailer.calls != 0 || store.cleanupCalls != 0 {
@@ -567,7 +570,6 @@ func newClaimTestDependencies() (invitationClaimDependencies, *fakeInvitationSto
 		seat: mongodbmanager.Seat{
 			SubscriptionID:      "sub_123",
 			EMail:               "user@example.com",
-			Roles:               []mongodbmanager.Role{mongodbmanager.RoleUser},
 			Status:              mongodbmanager.SeatStatusPending,
 			InvitationTokenHash: hashSeatInvitationToken(token),
 			InvitationExpiresAt: &expiresAt,
@@ -577,7 +579,6 @@ func newClaimTestDependencies() (invitationClaimDependencies, *fakeInvitationSto
 			EMail:           "user@example.com",
 			UID:             "user-123",
 			AuthentikUserPK: 42,
-			Roles:           []mongodbmanager.Role{mongodbmanager.RoleUser},
 			Status:          mongodbmanager.SeatStatusClaiming,
 		},
 	}

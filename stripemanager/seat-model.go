@@ -9,17 +9,17 @@ type ListSeatRequest struct {
 }
 
 type ListSeatReply struct {
-	SubscriptionID string              `json:"subscriptionID" validate:"required"`
-	MaxSeats       int64               `json:"maxSeats" validate:"required"`
+	SubscriptionID string                `json:"subscriptionID" validate:"required"`
+	MaxSeats       int64                 `json:"maxSeats" validate:"required"`
 	Seats          []mongodbmanager.Seat `json:"seats" validate:"required"`
-	PageIndex      int                 `json:"pageIndex" validate:"gte=0"`
-	TotalResults   int64               `json:"totalResults" validate:"gte=1"`
+	PageIndex      int                   `json:"pageIndex" validate:"gte=0"`
+	TotalResults   int64                 `json:"totalResults" validate:"gte=1"`
 }
 
 type AddSeatRequest struct {
-	SubscriptionID string              `json:"subscriptionID" validate:"required"`
-	EMail          string              `json:"email" validate:"required"`
-	Roles          []mongodbmanager.Role `json:"roles" validate:"required"`
+	SubscriptionID string                `json:"subscriptionID" validate:"required"`
+	EMail          string                `json:"email" validate:"required"`
+	Roles          []mongodbmanager.Role `json:"roles"`
 }
 
 type AddSeatReply struct {
@@ -29,21 +29,21 @@ type AddSeatReply struct {
 }
 
 type SeatInvitationPreviewReply struct {
-	ProductName   string              `json:"productName"`
-	StorageAmount int64               `json:"storageAmount"`
-	StorageUnit   string              `json:"storageUnit"`
-	EMail         string              `json:"email"`
+	ProductName   string                `json:"productName"`
+	StorageAmount int64                 `json:"storageAmount"`
+	StorageUnit   string                `json:"storageUnit"`
+	EMail         string                `json:"email"`
 	Roles         []mongodbmanager.Role `json:"roles"`
-	ExpiresAt     int64               `json:"expiresAt"`
+	ExpiresAt     int64                 `json:"expiresAt"`
 }
 
 type SeatInvitationClaimReply struct {
-	SubscriptionID string              `json:"subscriptionID"`
-	ProductName    string              `json:"productName"`
-	StorageAmount  int64               `json:"storageAmount"`
-	StorageUnit    string              `json:"storageUnit"`
+	SubscriptionID string                `json:"subscriptionID"`
+	ProductName    string                `json:"productName"`
+	StorageAmount  int64                 `json:"storageAmount"`
+	StorageUnit    string                `json:"storageUnit"`
 	Roles          []mongodbmanager.Role `json:"roles"`
-	Success        bool                `json:"success"`
+	Success        bool                  `json:"success"`
 }
 
 type DeleteSeatRequest struct {
@@ -52,7 +52,7 @@ type DeleteSeatRequest struct {
 
 type DeleteSeatReply struct {
 	DeletedSeat mongodbmanager.Seat `json:"deletedSeat" validate:"required"`
-	Success     bool              `json:"success" validate:"required"`
+	Success     bool                `json:"success" validate:"required"`
 }
 
 type SeatDetailRequest struct {

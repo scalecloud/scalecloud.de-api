@@ -59,7 +59,7 @@ func TestIsOwnerSeatUpdate(t *testing.T) {
 	}{
 		{name: "same owner", ownerUID: "owner", requestUID: "owner", roles: []mongodbmanager.Role{mongodbmanager.RoleOwner}, want: true},
 		{name: "different user", ownerUID: "owner", requestUID: "other", roles: []mongodbmanager.Role{mongodbmanager.RoleOwner}},
-		{name: "owner role removed", ownerUID: "owner", requestUID: "owner", roles: []mongodbmanager.Role{mongodbmanager.RoleUser}},
+		{name: "owner role removed", ownerUID: "owner", requestUID: "owner"},
 	}
 	for _, testCase := range tests {
 		t.Run(testCase.name, func(t *testing.T) {

@@ -20,7 +20,6 @@ func TestSeatClaimStateTransitions(t *testing.T) {
 	seat := Seat{
 		SubscriptionID:      subscriptionID,
 		EMail:               "claimant@example.com",
-		Roles:               []Role{RoleUser},
 		InvitationTokenHash: tokenHash,
 		InvitationExpiresAt: &expiresAt,
 	}
@@ -90,7 +89,7 @@ func TestGetActiveSeatsByAuthentikUserPKFiltersOnlyEligibleSeats(t *testing.T) {
 			"subscriptionID":  cleanupID + "-active",
 			"uid":             "uid-active",
 			"email":           "active@example.com",
-			"roles":           []Role{RoleUser},
+			"roles":           []Role{},
 			"status":          SeatStatusActive,
 			"authentikUserPk": userPK,
 		},
@@ -98,14 +97,14 @@ func TestGetActiveSeatsByAuthentikUserPKFiltersOnlyEligibleSeats(t *testing.T) {
 			"subscriptionID":  cleanupID + "-implicit",
 			"uid":             "uid-implicit",
 			"email":           "implicit@example.com",
-			"roles":           []Role{RoleUser},
+			"roles":           []Role{},
 			"authentikUserPk": userPK,
 		},
 		bson.M{
 			"subscriptionID":  cleanupID + "-pending",
 			"uid":             "uid-pending",
 			"email":           "pending@example.com",
-			"roles":           []Role{RoleUser},
+			"roles":           []Role{},
 			"status":          SeatStatusPending,
 			"authentikUserPk": userPK,
 		},
@@ -113,7 +112,7 @@ func TestGetActiveSeatsByAuthentikUserPKFiltersOnlyEligibleSeats(t *testing.T) {
 			"subscriptionID":  cleanupID + "-other",
 			"uid":             "uid-other",
 			"email":           "other@example.com",
-			"roles":           []Role{RoleUser},
+			"roles":           []Role{},
 			"status":          SeatStatusActive,
 			"authentikUserPk": userPK + 1,
 		},
@@ -152,7 +151,6 @@ func TestBeginSeatClaimRejectsExpiredInvitation(t *testing.T) {
 	seat := Seat{
 		SubscriptionID:      subscriptionID,
 		EMail:               "claimant@example.com",
-		Roles:               []Role{RoleUser},
 		InvitationTokenHash: tokenHash,
 		InvitationExpiresAt: &expiresAt,
 	}

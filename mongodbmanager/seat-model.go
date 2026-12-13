@@ -7,7 +7,6 @@ type Role string
 const (
 	RoleOwner         Role = "Owner"
 	RoleAdministrator Role = "Administrator"
-	RoleUser          Role = "User"
 	RoleBilling       Role = "Billing"
 )
 
@@ -24,7 +23,7 @@ type Seat struct {
 	UID                 string     `bson:"uid" json:"uid"`
 	EMail               string     `bson:"email" json:"email" validate:"required"`
 	EMailVerified       *bool      `bson:"emailVerified" json:"emailVerified"`
-	Roles               []Role     `bson:"roles" json:"roles" validate:"required"`
+	Roles               []Role     `bson:"roles" json:"roles"`
 	Status              SeatStatus `bson:"status,omitempty" json:"status,omitempty"`
 	InvitationTokenHash string     `bson:"invitationTokenHash,omitempty" json:"-"`
 	InvitationExpiresAt *time.Time `bson:"invitationExpiresAt,omitempty" json:"invitationExpiresAt,omitempty"`

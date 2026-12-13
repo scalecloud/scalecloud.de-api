@@ -23,7 +23,7 @@ func TestContainsRole(t *testing.T) {
 		},
 		{
 			name:      "unrelated role does not grant permission",
-			seatRoles: []Role{RoleUser},
+			seatRoles: []Role{RoleAdministrator},
 			required:  []Role{RoleBilling},
 		},
 		{
@@ -44,5 +44,16 @@ func TestContainsRole(t *testing.T) {
 				t.Fatalf("ContainsRole(%v, %v) = %t, want %t", testCase.seatRoles, testCase.required, got, testCase.wantContains)
 			}
 		})
+	}
+}
+
+func TestSeatCanBePersistedWithoutPermissionRoles(t *testing.T) {
+	err := ValidateStruct(Seat{
+		SubscriptionID: "sub-1",
+		EMail:          "person@example.com",
+		Roles:          []Role{},
+	})
+	if err != nil {
+		t.Fatalf("ValidateStruct(roleless seat) error = %v, want nil", err)
 	}
 }

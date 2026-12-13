@@ -73,3 +73,14 @@ func TestCanViewOpenCloudSubscriptionDetail(t *testing.T) {
 		})
 	}
 }
+
+func TestCanViewSynologySubscriptionDetailDoesNotRequireRoles(t *testing.T) {
+	if !canViewSynologySubscriptionDetail(mongodbmanager.Seat{
+		SubscriptionID: "sub-1",
+	}) {
+		t.Fatal("a seat with no assigned roles should retain subscription detail access")
+	}
+	if canViewSynologySubscriptionDetail(mongodbmanager.Seat{}) {
+		t.Fatal("a missing seat should not have subscription detail access")
+	}
+}

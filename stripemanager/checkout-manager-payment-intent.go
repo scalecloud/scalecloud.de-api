@@ -269,7 +269,6 @@ func CreateCheckoutOwner(c context.Context, sub *stripe.Subscription, tokenDetai
 			mongodbmanager.RoleOwner,
 			mongodbmanager.RoleAdministrator,
 			mongodbmanager.RoleBilling,
-			mongodbmanager.RoleUser,
 		},
 	}
 	user, err := paymentHandler.AuthentikConnection.FindUserByEmail(c, seat.EMail)

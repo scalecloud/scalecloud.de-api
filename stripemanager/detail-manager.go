@@ -12,15 +12,27 @@ import (
 )
 
 func (paymentHandler *PaymentHandler) GetSubscriptionDetailByID(c context.Context, tokenDetails authmanager.TokenDetails, subscriptionID string) (SubscriptionDetailReply, error) {
-	if err := paymentHandler.MongoDBConnection.HasPermission(c, tokenDetails, subscriptionID, []mongodbmanager.Role{mongodbmanager.RoleBilling, mongodbmanager.RoleUser, mongodbmanager.RoleAdministrator}); err != nil {
+	seat, err := paymentHandler.MongoDBConnection.GetSeat(c, subscriptionID, tokenDetails.UID)
+	if err != nil {
+		return SubscriptionDetailReply{}, err
+	}
+	if !canViewSynologySubscriptionDetail(seat) {
 		member, memberErr := paymentHandler.MongoDBConnection.GetOpenCloudMember(c, subscriptionID, tokenDetails.UID)
 		if memberErr != nil {
 			return SubscriptionDetailReply{}, memberErr
 		}
 		if !canViewOpenCloudSubscriptionDetail(member) {
-			return SubscriptionDetailReply{}, err
+			return SubscriptionDetailReply{}, errors.New("Forbidden")
 		}
 	}
+	return paymentHandler.getSubscriptionDetail(c, tokenDetails, subscriptionID)
+}
+
+func canViewSynologySubscriptionDetail(seat mongodbmanager.Seat) bool {
+	return seat.SubscriptionID != ""
+}
+
+func (paymentHandler *PaymentHandler) getSubscriptionDetail(c context.Context, tokenDetails authmanager.TokenDetails, subscriptionID string) (SubscriptionDetailReply, error) {
 	stripe.Key = paymentHandler.StripeConnection.Key
 	subscription, err := paymentHandler.StripeConnection.GetSubscriptionByID(c, subscriptionID)
 	if err != nil {

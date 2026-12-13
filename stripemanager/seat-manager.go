@@ -89,6 +89,9 @@ func (paymentHandler *PaymentHandler) GetSubscriptionUpdateSeat(c context.Contex
 	if err != nil {
 		return UpdateSeatDetailReply{}, err
 	}
+	if err := validateSeatUpdateRoles(request.SeatUpdated.Roles); err != nil {
+		return UpdateSeatDetailReply{}, err
+	}
 	err = paymentHandler.handleOwnerTransfer(c, tokenDetails, request.SeatUpdated)
 	if err != nil {
 		return UpdateSeatDetailReply{}, err
@@ -110,6 +113,17 @@ func (paymentHandler *PaymentHandler) GetSubscriptionUpdateSeat(c context.Contex
 	return reply, nil
 }
 
+func validateSeatUpdateRoles(roles []mongodbmanager.Role) error {
+	for _, role := range roles {
+		switch role {
+		case mongodbmanager.RoleOwner, mongodbmanager.RoleAdministrator, mongodbmanager.RoleBilling:
+		default:
+			return errors.New("invalid role for updated seat")
+		}
+	}
+	return nil
+}
+
 func (paymentHandler *PaymentHandler) GetSubscriptionAddSeat(c context.Context, tokenDetails authmanager.TokenDetails, request AddSeatRequest) (AddSeatReply, error) {
 	err := paymentHandler.MongoDBConnection.HasPermission(c, tokenDetails, request.SubscriptionID, []mongodbmanager.Role{mongodbmanager.RoleAdministrator})
 	if err != nil {
@@ -120,12 +134,9 @@ func (paymentHandler *PaymentHandler) GetSubscriptionAddSeat(c context.Context, 
 		return AddSeatReply{}, errors.New("E-Mail is invalid")
 	}
 	request.EMail = strings.ToLower(parsedEmail.Address)
-	if len(request.Roles) == 0 {
-		return AddSeatReply{}, errors.New("no role selected")
-	}
 	for _, role := range request.Roles {
 		switch role {
-		case mongodbmanager.RoleAdministrator, mongodbmanager.RoleUser, mongodbmanager.RoleBilling:
+		case mongodbmanager.RoleAdministrator, mongodbmanager.RoleBilling:
 		default:
 			return AddSeatReply{}, errors.New("invalid role for invited seat")
 		}
