@@ -391,6 +391,39 @@ func (api *Api) validateAndWriteReply(c *gin.Context, err error, reply interface
 }
 
 func (api *Api) writeReply(c *gin.Context, reply interface{}) {
-	api.log.Info("Reply", zap.Any("reply", reply))
+	api.log.Info("Reply", zap.Any("reply", replyForLogging(reply)))
 	c.IndentedJSON(http.StatusOK, reply)
+}
+
+func replyForLogging(reply interface{}) interface{} {
+	switch value := reply.(type) {
+	case stripemanager.CheckoutCreateSubscriptionReply:
+		value.ClientSecret = "[REDACTED]"
+		return value
+	case *stripemanager.CheckoutCreateSubscriptionReply:
+		if value != nil {
+			redacted := *value
+			redacted.ClientSecret = "[REDACTED]"
+			return redacted
+		}
+	case stripemanager.CheckoutSetupIntentReply:
+		value.ClientSecret = "[REDACTED]"
+		return value
+	case *stripemanager.CheckoutSetupIntentReply:
+		if value != nil {
+			redacted := *value
+			redacted.ClientSecret = "[REDACTED]"
+			return redacted
+		}
+	case stripemanager.ChangePaymentReply:
+		value.ClientSecret = "[REDACTED]"
+		return value
+	case *stripemanager.ChangePaymentReply:
+		if value != nil {
+			redacted := *value
+			redacted.ClientSecret = "[REDACTED]"
+			return redacted
+		}
+	}
+	return reply
 }

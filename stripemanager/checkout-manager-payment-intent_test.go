@@ -100,6 +100,22 @@ func TestIsValidCheckoutID(t *testing.T) {
 	}
 }
 
+func TestCheckoutInvoiceClientSecret(t *testing.T) {
+	sub := &stripe.Subscription{
+		LatestInvoice: &stripe.Invoice{
+			ConfirmationSecret: &stripe.InvoiceConfirmationSecret{
+				ClientSecret: "pi_secret",
+			},
+		},
+	}
+	if got := checkoutInvoiceClientSecret(sub); got != "pi_secret" {
+		t.Fatalf("checkoutInvoiceClientSecret() = %q, want %q", got, "pi_secret")
+	}
+	if got := checkoutInvoiceClientSecret(&stripe.Subscription{}); got != "" {
+		t.Fatalf("checkoutInvoiceClientSecret() without invoice = %q, want empty", got)
+	}
+}
+
 func TestCheckoutSubscriptionStatus(t *testing.T) {
 	tests := []struct {
 		status      stripe.SubscriptionStatus

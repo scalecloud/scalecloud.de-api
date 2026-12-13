@@ -74,7 +74,7 @@ func (paymentHandler *PaymentHandler) CreateCheckoutSubscription(c context.Conte
 	if existingCheckout != nil {
 		params := &stripe.SubscriptionParams{}
 		params.Context = c
-		params.AddExpand("latest_invoice.payments.data.payment.payment_intent")
+		params.AddExpand("latest_invoice.confirmation_secret")
 		sub, err = subscription.Get(existingCheckout.ID, params)
 	} else {
 		iTrialPeriodDays, _, trialErr := paymentHandler.trialForCheckout(
@@ -105,7 +105,7 @@ func (paymentHandler *PaymentHandler) CreateCheckoutSubscription(c context.Conte
 			},
 		}
 		subscriptionParams.Context = c
-		subscriptionParams.AddExpand("latest_invoice.payments.data.payment.payment_intent")
+		subscriptionParams.AddExpand("latest_invoice.confirmation_secret")
 		subscriptionParams.SetIdempotencyKey(checkoutSubscriptionIdempotencyKey(cus.ID, checkoutCreateSubscriptionRequest.CheckoutID))
 		if iTrialPeriodDays > 0 {
 			subscriptionParams.TrialPeriodDays = stripe.Int64(iTrialPeriodDays)
@@ -129,7 +129,7 @@ func (paymentHandler *PaymentHandler) CreateCheckoutSubscription(c context.Conte
 	paymentHandler.Log.Info("Subscription created.", zap.Any("subscriptionID", sub.ID), zap.Any("status", sub.Status))
 	switch sub.Status {
 	case stripe.SubscriptionStatusIncomplete, stripe.SubscriptionStatusIncompleteExpired:
-		paymentHandler.Log.Warn("Subscription requires payment confirmation.", zap.Any("subscriptionID", sub.ID), zap.Any("status", sub.Status))
+		paymentHandler.Log.Info("Subscription requires payment confirmation.", zap.Any("subscriptionID", sub.ID), zap.Any("status", sub.Status))
 	case stripe.SubscriptionStatusActive, stripe.SubscriptionStatusTrialing:
 		paymentHandler.Log.Info("Subscription awaits verified webhook provisioning.", zap.String("subscriptionID", sub.ID))
 	default:
@@ -142,15 +142,15 @@ func (paymentHandler *PaymentHandler) CreateCheckoutSubscription(c context.Conte
 		EMail:          tokenDetails.EMail,
 		TrialEnd:       sub.TrialEnd,
 	}
-	if sub.LatestInvoice != nil && sub.LatestInvoice.Payments != nil {
-		for _, invoicePayment := range sub.LatestInvoice.Payments.Data {
-			if invoicePayment.Payment != nil && invoicePayment.Payment.PaymentIntent != nil {
-				checkoutSubscriptionModel.ClientSecret = invoicePayment.Payment.PaymentIntent.ClientSecret
-				break
-			}
-		}
-	}
+	checkoutSubscriptionModel.ClientSecret = checkoutInvoiceClientSecret(sub)
 	return checkoutSubscriptionModel, nil
+}
+
+func checkoutInvoiceClientSecret(sub *stripe.Subscription) string {
+	if sub == nil || sub.LatestInvoice == nil || sub.LatestInvoice.ConfirmationSecret == nil {
+		return ""
+	}
+	return sub.LatestInvoice.ConfirmationSecret.ClientSecret
 }
 
 func checkoutSubscriptionIdempotencyKey(customerID, checkoutID string) string {
@@ -169,7 +169,7 @@ func (paymentHandler *PaymentHandler) GetCheckoutSubscriptionStatus(ctx context.
 	stripe.Key = paymentHandler.StripeConnection.Key
 	params := &stripe.SubscriptionParams{}
 	params.Context = ctx
-	params.AddExpand("latest_invoice.payments.data.payment.payment_intent")
+	params.AddExpand("latest_invoice")
 	sub, err := subscription.Get(request.SubscriptionID, params)
 	if err != nil {
 		return CheckoutSubscriptionStatusReply{}, err
