@@ -26,6 +26,9 @@ func (paymentHandler *PaymentHandler) GetSubscriptionsOverview(c context.Context
 	iter := subscription.List(params)
 	for iter.Next() {
 		subscription := iter.Subscription()
+		if !subscriptionVisibleInDashboard(subscription.Status) {
+			continue
+		}
 		paymentHandler.Log.Debug("Subscription", zap.Any("subscription", subscription.Customer.ID))
 		subscriptionOverview, err := paymentHandler.StripeConnection.mapSubscriptionToSubscriptionOverview(c, subscription)
 		if err != nil {
@@ -42,10 +45,20 @@ func (paymentHandler *PaymentHandler) GetSubscriptionsOverview(c context.Context
 		subscriptions = append(subscriptions, subscriptionOverview)
 	}
 	if len(subscriptions) == 0 {
-		paymentHandler.Log.Warn("customer with no subscriptions found", zap.String("customerID", customerID))
-		return []SubscriptionOverviewReply{}, errors.New("no subscriptions found")
+		paymentHandler.Log.Info("customer with no visible subscriptions found", zap.String("customerID", customerID))
 	}
 	return subscriptions, nil
+}
+
+func subscriptionVisibleInDashboard(status stripe.SubscriptionStatus) bool {
+	switch status {
+	case stripe.SubscriptionStatusIncomplete,
+		stripe.SubscriptionStatusIncompleteExpired,
+		stripe.SubscriptionStatusCanceled:
+		return false
+	default:
+		return true
+	}
 }
 
 func (paymentHandler *PaymentHandler) canManageSubscriptionCustomName(ctx context.Context, uid, subscriptionID string) (bool, error) {
