@@ -26,21 +26,22 @@ type OpenCloudSubscriptionQuantityRequest struct {
 }
 
 type OpenCloudSubscriptionQuantityPreviewReply struct {
-	SubscriptionID   string `json:"subscriptionID" validate:"required"`
-	CurrentQuantity  int64  `json:"currentQuantity" validate:"gte=1"`
-	Quantity         int64  `json:"quantity" validate:"gte=1"`
-	MinimumQuantity  int64  `json:"minimumQuantity" validate:"gte=1"`
-	StorageAmount    int64  `json:"storageAmount" validate:"gte=1"`
-	StorageUnit      string `json:"storageUnit" validate:"required"`
-	Currency         string `json:"currency" validate:"required"`
-	Interval         string `json:"interval" validate:"required"`
-	IntervalCount    int64  `json:"intervalCount" validate:"gte=1"`
-	IsTrialing       bool   `json:"isTrialing"`
-	DueToday         int64  `json:"dueToday" validate:"gte=0"`
-	RecurringTotal   int64  `json:"recurringTotal" validate:"gte=0"`
-	RecurringTax     int64  `json:"recurringTax" validate:"gte=0"`
-	CurrentPeriodEnd int64  `json:"currentPeriodEnd" validate:"gte=1"`
-	ProrationDate    int64  `json:"prorationDate"`
+	SubscriptionID        string `json:"subscriptionID" validate:"required"`
+	CurrentQuantity       int64  `json:"currentQuantity" validate:"gte=1"`
+	Quantity              int64  `json:"quantity" validate:"gte=1"`
+	MinimumQuantity       int64  `json:"minimumQuantity" validate:"gte=1"`
+	StorageAmount         int64  `json:"storageAmount" validate:"gte=1"`
+	StorageUnit           string `json:"storageUnit" validate:"required"`
+	Currency              string `json:"currency" validate:"required"`
+	Interval              string `json:"interval" validate:"required"`
+	IntervalCount         int64  `json:"intervalCount" validate:"gte=1"`
+	IsTrialing            bool   `json:"isTrialing"`
+	DueToday              int64  `json:"dueToday" validate:"gte=0"`
+	CurrentRecurringTotal int64  `json:"currentRecurringTotal,omitempty" validate:"gte=0"`
+	RecurringTotal        int64  `json:"recurringTotal" validate:"gte=0"`
+	RecurringTax          int64  `json:"recurringTax" validate:"gte=0"`
+	CurrentPeriodEnd      int64  `json:"currentPeriodEnd" validate:"gte=1"`
+	ProrationDate         int64  `json:"prorationDate"`
 }
 
 type OpenCloudSubscriptionQuantityUpdateReply struct {
@@ -127,22 +128,35 @@ func (paymentHandler *PaymentHandler) PreviewOpenCloudSubscriptionQuantity(
 		return OpenCloudSubscriptionQuantityPreviewReply{}, errors.New("OpenCloud recurring invoice preview is invalid")
 	}
 
+	var currentRecurringTotal int64
+	if request.Quantity < item.Quantity {
+		currentRecurringInvoice, err := previewOpenCloudRecurringInvoice(ctx, sub.ID, item.ID, item.Quantity)
+		if err != nil {
+			return OpenCloudSubscriptionQuantityPreviewReply{}, fmt.Errorf("preview current OpenCloud recurring invoice: %w", err)
+		}
+		currentRecurringTotal, _ = openCloudRecurringAmount(currentRecurringInvoice)
+		if currentRecurringTotal < 0 {
+			return OpenCloudSubscriptionQuantityPreviewReply{}, errors.New("current OpenCloud recurring invoice preview is invalid")
+		}
+	}
+
 	return OpenCloudSubscriptionQuantityPreviewReply{
-		SubscriptionID:   sub.ID,
-		CurrentQuantity:  item.Quantity,
-		Quantity:         request.Quantity,
-		MinimumQuantity:  minimumQuantity,
-		StorageAmount:    storageAmount,
-		StorageUnit:      strings.TrimSpace(product.Metadata["storageUnit"]),
-		Currency:         strings.ToUpper(string(recurringInvoice.Currency)),
-		Interval:         string(item.Price.Recurring.Interval),
-		IntervalCount:    item.Price.Recurring.IntervalCount,
-		IsTrialing:       sub.Status == stripe.SubscriptionStatusTrialing,
-		DueToday:         dueToday,
-		RecurringTotal:   recurringTotal,
-		RecurringTax:     recurringTax,
-		CurrentPeriodEnd: item.CurrentPeriodEnd,
-		ProrationDate:    prorationDate,
+		SubscriptionID:        sub.ID,
+		CurrentQuantity:       item.Quantity,
+		Quantity:              request.Quantity,
+		MinimumQuantity:       minimumQuantity,
+		StorageAmount:         storageAmount,
+		StorageUnit:           strings.TrimSpace(product.Metadata["storageUnit"]),
+		Currency:              strings.ToUpper(string(recurringInvoice.Currency)),
+		Interval:              string(item.Price.Recurring.Interval),
+		IntervalCount:         item.Price.Recurring.IntervalCount,
+		IsTrialing:            sub.Status == stripe.SubscriptionStatusTrialing,
+		DueToday:              dueToday,
+		CurrentRecurringTotal: currentRecurringTotal,
+		RecurringTotal:        recurringTotal,
+		RecurringTax:          recurringTax,
+		CurrentPeriodEnd:      item.CurrentPeriodEnd,
+		ProrationDate:         prorationDate,
 	}, nil
 }
 
