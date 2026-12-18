@@ -218,6 +218,9 @@ func (api *Api) initRoutes() {
 		dashboard.POST("/subscription/opencloud/usage", api.getOpenCloudUsage)
 		dashboard.POST("/subscription/opencloud/usage/history", api.getOpenCloudUsageHistory)
 		dashboard.POST("/opencloud/overview", api.getOpenCloudAllocationOverview)
+		dashboard.POST("/opencloud/subscription-quantity/preview", api.previewOpenCloudSubscriptionQuantity)
+		dashboard.POST("/opencloud/subscription-quantity/update", api.updateOpenCloudSubscriptionQuantity)
+		dashboard.POST("/opencloud/subscription-quantity/status", api.getOpenCloudSubscriptionQuantityStatus)
 		dashboard.POST("/opencloud/invite-user", api.inviteOpenCloudUser)
 		dashboard.POST("/opencloud/update-user-storage", api.updateOpenCloudUserStorage)
 		dashboard.POST("/opencloud/update-user-roles", api.updateOpenCloudUserRoles)
@@ -418,6 +421,24 @@ func replyForLogging(reply interface{}) interface{} {
 		value.ClientSecret = "[REDACTED]"
 		return value
 	case *stripemanager.ChangePaymentReply:
+		if value != nil {
+			redacted := *value
+			redacted.ClientSecret = "[REDACTED]"
+			return redacted
+		}
+	case stripemanager.OpenCloudSubscriptionQuantityUpdateReply:
+		value.ClientSecret = "[REDACTED]"
+		return value
+	case *stripemanager.OpenCloudSubscriptionQuantityUpdateReply:
+		if value != nil {
+			redacted := *value
+			redacted.ClientSecret = "[REDACTED]"
+			return redacted
+		}
+	case stripemanager.OpenCloudSubscriptionQuantityStatusReply:
+		value.ClientSecret = "[REDACTED]"
+		return value
+	case *stripemanager.OpenCloudSubscriptionQuantityStatusReply:
 		if value != nil {
 			redacted := *value
 			redacted.ClientSecret = "[REDACTED]"

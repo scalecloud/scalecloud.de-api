@@ -173,6 +173,33 @@ func (api *Api) getOpenCloudAllocationOverview(c *gin.Context) {
 	}
 }
 
+func (api *Api) previewOpenCloudSubscriptionQuantity(c *gin.Context) {
+	var request stripemanager.OpenCloudSubscriptionQuantityRequest
+	tokenDetails, err := api.handleTokenDetails(c)
+	if err == nil && api.handleBind(c, &request) {
+		reply, err := api.paymentHandler.PreviewOpenCloudSubscriptionQuantity(c, tokenDetails, request)
+		api.validateAndWriteReply(c, err, reply)
+	}
+}
+
+func (api *Api) updateOpenCloudSubscriptionQuantity(c *gin.Context) {
+	var request stripemanager.OpenCloudSubscriptionQuantityRequest
+	tokenDetails, err := api.handleTokenDetails(c)
+	if err == nil && api.handleBind(c, &request) {
+		reply, err := api.paymentHandler.UpdateOpenCloudSubscriptionQuantity(c, tokenDetails, request)
+		api.validateAndWriteReply(c, err, reply)
+	}
+}
+
+func (api *Api) getOpenCloudSubscriptionQuantityStatus(c *gin.Context) {
+	var request stripemanager.OpenCloudSubscriptionRequest
+	tokenDetails, err := api.handleTokenDetails(c)
+	if err == nil && api.handleBind(c, &request) {
+		reply, err := api.paymentHandler.GetOpenCloudSubscriptionQuantityStatus(c, tokenDetails, request)
+		api.validateAndWriteReply(c, err, reply)
+	}
+}
+
 func (api *Api) inviteOpenCloudUser(c *gin.Context) {
 	var request stripemanager.OpenCloudInviteUserRequest
 	tokenDetails, err := api.handleTokenDetails(c)

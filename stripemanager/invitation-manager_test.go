@@ -528,10 +528,19 @@ func (store *fakeInvitationCreateStore) CreatePendingSeatWithinCapacity(_ contex
 	return store.createErr
 }
 
-func (store *fakeInvitationCreateStore) CreatePendingOpenCloudMemberWithinCapacity(_ context.Context, member mongodbmanager.OpenCloudMember, maxStorageBytes int64) error {
+func (store *fakeInvitationCreateStore) CreatePendingOpenCloudMemberWithinCapacity(
+	_ context.Context,
+	member mongodbmanager.OpenCloudMember,
+	getCapacity func() (int64, int64, error),
+) error {
 	store.openCloudCreateCalls++
+	storageBytes, maxStorageBytes, err := getCapacity()
+	if err != nil {
+		return err
+	}
 	store.openCloudMaxBytes = maxStorageBytes
 	if store.createErr == nil {
+		member.OpenCloudStorageBytes = storageBytes
 		store.member = member
 	}
 	return store.createErr

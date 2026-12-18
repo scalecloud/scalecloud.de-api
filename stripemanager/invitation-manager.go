@@ -62,7 +62,7 @@ type invitationCreateStore interface {
 }
 
 type invitationCreateOpenCloudStore interface {
-	CreatePendingOpenCloudMemberWithinCapacity(context.Context, mongodbmanager.OpenCloudMember, int64) error
+	CreatePendingOpenCloudMemberWithinCapacity(context.Context, mongodbmanager.OpenCloudMember, func() (int64, int64, error)) error
 	DeletePendingOpenCloudMemberByInvitationTokenHash(context.Context, string) error
 }
 
@@ -95,19 +95,29 @@ func (paymentHandler *PaymentHandler) CreateSeatInvitation(ctx context.Context, 
 	}, subscriptionID, email, roles, maxSeats)
 }
 
-func (paymentHandler *PaymentHandler) CreateOpenCloudMemberInvitation(ctx context.Context, subscriptionID, email, inviterEmail string, roles []mongodbmanager.OpenCloudRole, storageBytes, maxStorageBytes int64) (AddSeatReply, error) {
+func (paymentHandler *PaymentHandler) CreateOpenCloudMemberInvitation(ctx context.Context, subscriptionID, email, inviterEmail string, roles []mongodbmanager.OpenCloudRole, storageQuantity int64) (AddSeatReply, error) {
 	genericRoles := make([]mongodbmanager.Role, len(roles))
 	for i, role := range roles {
 		genericRoles[i] = mongodbmanager.Role(role)
 	}
-	return createSeatInvitationWithStorage(ctx, invitationCreateDependencies{
+	return createSeatInvitationWithStorageCapacity(ctx, invitationCreateDependencies{
 		store:        paymentHandler.MongoDBConnection,
 		stripe:       paymentHandler.StripeConnection,
 		mailer:       paymentHandler.EMailConnection,
 		claimURL:     paymentHandler.InvitationClaimURL,
 		inviterEmail: inviterEmail,
 		logger:       paymentHandler.Log,
-	}, subscriptionID, email, genericRoles, storageBytes, maxStorageBytes)
+	}, subscriptionID, email, genericRoles, func() (int64, int64, error) {
+		capacity, err := paymentHandler.openCloudSubscriptionCapacity(ctx, subscriptionID)
+		if err != nil {
+			return 0, 0, err
+		}
+		storageBytes, err := openCloudQuantityBytes(storageQuantity, capacity.unitBytes)
+		if err != nil {
+			return 0, 0, err
+		}
+		return storageBytes, capacity.totalBytes, nil
+	})
 }
 
 func createSeatInvitation(ctx context.Context, dependencies invitationCreateDependencies, subscriptionID, email string, roles []mongodbmanager.Role, maxSeats int64) (AddSeatReply, error) {
@@ -119,7 +129,35 @@ func createSeatInvitationWithStorage(ctx context.Context, dependencies invitatio
 }
 
 func createSeatInvitationWithCapacity(ctx context.Context, dependencies invitationCreateDependencies, subscriptionID, email string, roles []mongodbmanager.Role, maxSeats, storageBytes, maxStorageBytes int64, openCloud bool) (AddSeatReply, error) {
-	if storageBytes < 0 || (openCloud && maxStorageBytes < storageBytes) || (!openCloud && storageBytes != 0) {
+	if storageBytes < 0 || (openCloud && (maxStorageBytes < 1 || maxStorageBytes < storageBytes)) || (!openCloud && storageBytes != 0) {
+		return AddSeatReply{}, mongodbmanager.ErrOpenCloudStorageCapacityReached
+	}
+	return createSeatInvitationWithCapacityProvider(
+		ctx, dependencies, subscriptionID, email, roles, maxSeats, storageBytes, openCloud,
+		func() (int64, int64, error) { return storageBytes, maxStorageBytes, nil },
+	)
+}
+
+func createSeatInvitationWithStorageCapacity(
+	ctx context.Context,
+	dependencies invitationCreateDependencies,
+	subscriptionID, email string,
+	roles []mongodbmanager.Role,
+	getCapacity func() (int64, int64, error),
+) (AddSeatReply, error) {
+	return createSeatInvitationWithCapacityProvider(ctx, dependencies, subscriptionID, email, roles, 0, 0, true, getCapacity)
+}
+
+func createSeatInvitationWithCapacityProvider(
+	ctx context.Context,
+	dependencies invitationCreateDependencies,
+	subscriptionID, email string,
+	roles []mongodbmanager.Role,
+	maxSeats, storageBytes int64,
+	openCloud bool,
+	getCapacity func() (int64, int64, error),
+) (AddSeatReply, error) {
+	if storageBytes < 0 || (!openCloud && storageBytes != 0) || (openCloud && getCapacity == nil) {
 		return AddSeatReply{}, mongodbmanager.ErrOpenCloudStorageCapacityReached
 	}
 	token, tokenHash, err := createSeatInvitationToken()
@@ -141,6 +179,7 @@ func createSeatInvitationWithCapacity(ctx context.Context, dependencies invitati
 		if !ok {
 			return AddSeatReply{}, errors.New("OpenCloud storage reservation is unavailable")
 		}
+		reservedStorageBytes := storageBytes
 		reservationErr = storageStore.CreatePendingOpenCloudMemberWithinCapacity(ctx, mongodbmanager.OpenCloudMember{
 			SubscriptionID:        seat.SubscriptionID,
 			EMail:                 seat.EMail,
@@ -149,7 +188,14 @@ func createSeatInvitationWithCapacity(ctx context.Context, dependencies invitati
 			InvitationTokenHash:   tokenHash,
 			InvitationExpiresAt:   seat.InvitationExpiresAt,
 			OpenCloudStorageBytes: storageBytes,
-		}, maxStorageBytes)
+		}, func() (int64, int64, error) {
+			storageBytes, maxStorageBytes, err := getCapacity()
+			if err == nil {
+				reservedStorageBytes = storageBytes
+			}
+			return storageBytes, maxStorageBytes, err
+		})
+		storageBytes = reservedStorageBytes
 	} else {
 		reservationErr = dependencies.store.CreatePendingSeatWithinCapacity(ctx, seat, maxSeats)
 	}

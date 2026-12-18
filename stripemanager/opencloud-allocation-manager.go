@@ -16,7 +16,6 @@ import (
 	"github.com/scalecloud/scalecloud.de-api/authmanager"
 	"github.com/scalecloud/scalecloud.de-api/mongodbmanager"
 	"github.com/scalecloud/scalecloud.de-api/opencloudmanager"
-	"github.com/stripe/stripe-go/v87"
 	"go.uber.org/zap"
 )
 
@@ -299,15 +298,7 @@ func (paymentHandler *PaymentHandler) InviteOpenCloudUser(ctx context.Context, t
 	if err != nil || !strings.EqualFold(parsedEmail.Address, request.Email) {
 		return AddSeatReply{}, errors.New("E-Mail is invalid")
 	}
-	capacity, err := paymentHandler.openCloudSubscriptionCapacity(ctx, request.SubscriptionID)
-	if err != nil {
-		return AddSeatReply{}, err
-	}
 	if err := validateOpenCloudInvitation(request.StorageQuantity, request.Roles); err != nil {
-		return AddSeatReply{}, err
-	}
-	storageBytes, err := openCloudQuantityBytes(request.StorageQuantity, capacity.unitBytes)
-	if err != nil {
 		return AddSeatReply{}, err
 	}
 	return paymentHandler.CreateOpenCloudMemberInvitation(
@@ -316,8 +307,7 @@ func (paymentHandler *PaymentHandler) InviteOpenCloudUser(ctx context.Context, t
 		normalizeInvitationEmail(parsedEmail.Address),
 		tokenDetails.EMail,
 		request.Roles,
-		storageBytes,
-		capacity.totalBytes,
+		request.StorageQuantity,
 	)
 }
 
@@ -328,15 +318,15 @@ func (paymentHandler *PaymentHandler) UpdateOpenCloudUserStorage(ctx context.Con
 	if err := paymentHandler.MongoDBConnection.HasOpenCloudPermission(ctx, tokenDetails, request.SubscriptionID, []mongodbmanager.OpenCloudRole{mongodbmanager.OpenCloudRoleAdministrator}); err != nil {
 		return OpenCloudAllocationMutationReply{}, err
 	}
-	capacity, err := paymentHandler.openCloudSubscriptionCapacity(ctx, request.SubscriptionID)
-	if err != nil {
-		return OpenCloudAllocationMutationReply{}, err
-	}
-	newBytes, err := openCloudQuantityBytes(request.StorageQuantity, capacity.unitBytes)
-	if err != nil {
-		return OpenCloudAllocationMutationReply{}, err
-	}
-	err = paymentHandler.MongoDBConnection.WithOpenCloudAllocationLock(ctx, request.SubscriptionID, func() error {
+	err := paymentHandler.MongoDBConnection.WithOpenCloudAllocationLock(ctx, request.SubscriptionID, func() error {
+		capacity, err := paymentHandler.openCloudSubscriptionCapacity(ctx, request.SubscriptionID)
+		if err != nil {
+			return err
+		}
+		newBytes, err := openCloudQuantityBytes(request.StorageQuantity, capacity.unitBytes)
+		if err != nil {
+			return err
+		}
 		member, err := paymentHandler.getOpenCloudMember(ctx, request.SubscriptionID, request.UID)
 		if err != nil {
 			return err
@@ -438,16 +428,16 @@ func (paymentHandler *PaymentHandler) CreateOpenCloudManagedSpace(ctx context.Co
 	if name == "" {
 		return OpenCloudManagedSpaceReply{}, errors.New("OpenCloud space name is required")
 	}
-	capacity, err := paymentHandler.openCloudSubscriptionCapacity(ctx, request.SubscriptionID)
-	if err != nil {
-		return OpenCloudManagedSpaceReply{}, err
-	}
-	quotaBytes, err := openCloudQuantityBytes(request.StorageQuantity, capacity.unitBytes)
-	if err != nil {
-		return OpenCloudManagedSpaceReply{}, err
-	}
 	var createdSpace *opencloudmanager.Space
-	err = paymentHandler.MongoDBConnection.WithOpenCloudAllocationLock(ctx, request.SubscriptionID, func() error {
+	err := paymentHandler.MongoDBConnection.WithOpenCloudAllocationLock(ctx, request.SubscriptionID, func() error {
+		capacity, err := paymentHandler.openCloudSubscriptionCapacity(ctx, request.SubscriptionID)
+		if err != nil {
+			return err
+		}
+		quotaBytes, err := openCloudQuantityBytes(request.StorageQuantity, capacity.unitBytes)
+		if err != nil {
+			return err
+		}
 		usedBytes, err := paymentHandler.MongoDBConnection.GetOpenCloudStorageUsedBytes(ctx, request.SubscriptionID)
 		if err != nil {
 			return err
@@ -494,15 +484,15 @@ func (paymentHandler *PaymentHandler) UpdateOpenCloudSpaceStorage(ctx context.Co
 	if err := paymentHandler.MongoDBConnection.HasOpenCloudPermission(ctx, tokenDetails, request.SubscriptionID, []mongodbmanager.OpenCloudRole{mongodbmanager.OpenCloudRoleAdministrator}); err != nil {
 		return OpenCloudAllocationMutationReply{}, err
 	}
-	capacity, err := paymentHandler.openCloudSubscriptionCapacity(ctx, request.SubscriptionID)
-	if err != nil {
-		return OpenCloudAllocationMutationReply{}, err
-	}
-	newBytes, err := openCloudQuantityBytes(request.StorageQuantity, capacity.unitBytes)
-	if err != nil {
-		return OpenCloudAllocationMutationReply{}, err
-	}
-	err = paymentHandler.MongoDBConnection.WithOpenCloudAllocationLock(ctx, request.SubscriptionID, func() error {
+	err := paymentHandler.MongoDBConnection.WithOpenCloudAllocationLock(ctx, request.SubscriptionID, func() error {
+		capacity, err := paymentHandler.openCloudSubscriptionCapacity(ctx, request.SubscriptionID)
+		if err != nil {
+			return err
+		}
+		newBytes, err := openCloudQuantityBytes(request.StorageQuantity, capacity.unitBytes)
+		if err != nil {
+			return err
+		}
 		allocation, err := paymentHandler.MongoDBConnection.GetOpenCloudSpaceAllocation(ctx, request.SubscriptionID, request.SpaceID)
 		if err != nil {
 			return err
@@ -679,19 +669,9 @@ func (paymentHandler *PaymentHandler) getOpenCloudMember(ctx context.Context, su
 }
 
 func (paymentHandler *PaymentHandler) openCloudSubscriptionCapacity(ctx context.Context, subscriptionID string) (openCloudSubscriptionCapacity, error) {
-	subscription, err := paymentHandler.StripeConnection.GetSubscriptionByID(ctx, subscriptionID)
-	if err != nil || subscription == nil || len(subscription.Items.Data) == 0 || subscription.Items.Data[0].Price == nil || subscription.Items.Data[0].Price.Product == nil {
-		return openCloudSubscriptionCapacity{}, errors.New("OpenCloud subscription not found")
-	}
-	if subscription.Status != stripe.SubscriptionStatusActive && subscription.Status != stripe.SubscriptionStatusTrialing {
-		return openCloudSubscriptionCapacity{}, ErrInvitationSubscription
-	}
-	product, err := paymentHandler.StripeConnection.GetProduct(ctx, subscription.Items.Data[0].Price.Product.ID)
+	_, item, product, err := paymentHandler.openCloudSubscriptionDetails(ctx, subscriptionID)
 	if err != nil {
 		return openCloudSubscriptionCapacity{}, err
-	}
-	if product.Metadata["productType"] != "OpenCloud" {
-		return openCloudSubscriptionCapacity{}, errors.New("subscription is not an OpenCloud product")
 	}
 	storageAmount, err := parsePositiveInt64(product.Metadata["storageAmount"])
 	if err != nil {
@@ -702,7 +682,7 @@ func (paymentHandler *PaymentHandler) openCloudSubscriptionCapacity(ctx context.
 	if err != nil {
 		return openCloudSubscriptionCapacity{}, err
 	}
-	quantity := subscription.Items.Data[0].Quantity
+	quantity := item.Quantity
 	if quantity < 1 || quantity > math.MaxInt64/unitBytes {
 		return openCloudSubscriptionCapacity{}, errors.New("OpenCloud subscription quantity is invalid")
 	}

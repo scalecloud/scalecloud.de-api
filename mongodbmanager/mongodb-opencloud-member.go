@@ -74,18 +74,30 @@ func (mongoDBConnection *MongoDBConnection) CreatePendingOpenCloudMember(ctx con
 	return mongoDBConnection.createDocument(ctx, databaseOpenCloud, collectionOpenCloudMembers, member)
 }
 
-func (mongoDBConnection *MongoDBConnection) CreatePendingOpenCloudMemberWithinCapacity(ctx context.Context, member OpenCloudMember, maxStorageBytes int64) error {
-	if member.OpenCloudStorageBytes < 0 || maxStorageBytes < 1 || member.OpenCloudStorageBytes > maxStorageBytes {
-		return ErrOpenCloudStorageCapacityReached
+func (mongoDBConnection *MongoDBConnection) CreatePendingOpenCloudMemberWithinCapacity(
+	ctx context.Context,
+	member OpenCloudMember,
+	getCapacity func() (storageBytes, maxStorageBytes int64, err error),
+) error {
+	if member.SubscriptionID == "" || getCapacity == nil {
+		return errors.New("subscription ID and capacity provider are required")
 	}
 	return mongoDBConnection.WithOpenCloudAllocationLock(ctx, member.SubscriptionID, func() error {
+		storageBytes, maxStorageBytes, err := getCapacity()
+		if err != nil {
+			return err
+		}
+		if storageBytes < 0 || maxStorageBytes < 1 || storageBytes > maxStorageBytes {
+			return ErrOpenCloudStorageCapacityReached
+		}
 		usedStorage, err := mongoDBConnection.GetOpenCloudStorageUsedBytes(ctx, member.SubscriptionID)
 		if err != nil {
 			return err
 		}
-		if usedStorage > maxStorageBytes || member.OpenCloudStorageBytes > maxStorageBytes-usedStorage {
+		if usedStorage > maxStorageBytes || storageBytes > maxStorageBytes-usedStorage {
 			return ErrOpenCloudStorageCapacityReached
 		}
+		member.OpenCloudStorageBytes = storageBytes
 		return mongoDBConnection.CreatePendingOpenCloudMember(ctx, member)
 	})
 }

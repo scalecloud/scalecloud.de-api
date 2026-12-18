@@ -19,6 +19,8 @@ func TestWriteReplyRedactsClientSecretsFromLogs(t *testing.T) {
 		stripemanager.CheckoutCreateSubscriptionReply{ClientSecret: clientSecret},
 		stripemanager.CheckoutSetupIntentReply{ClientSecret: clientSecret},
 		stripemanager.ChangePaymentReply{ClientSecret: clientSecret},
+		stripemanager.OpenCloudSubscriptionQuantityUpdateReply{ClientSecret: clientSecret},
+		stripemanager.OpenCloudSubscriptionQuantityStatusReply{ClientSecret: clientSecret},
 	}
 
 	for _, reply := range replies {
