@@ -128,13 +128,16 @@ func (paymentHandler *PaymentHandler) PreviewOpenCloudSubscriptionQuantity(
 		return OpenCloudSubscriptionQuantityPreviewReply{}, errors.New("OpenCloud recurring invoice preview is invalid")
 	}
 
-	currentRecurringInvoice, err := previewOpenCloudRecurringInvoice(ctx, sub.ID, item.ID, item.Quantity)
-	if err != nil {
-		return OpenCloudSubscriptionQuantityPreviewReply{}, fmt.Errorf("preview current OpenCloud recurring invoice: %w", err)
-	}
-	currentRecurringTotal, _ := openCloudRecurringAmount(currentRecurringInvoice)
-	if currentRecurringTotal < 0 {
-		return OpenCloudSubscriptionQuantityPreviewReply{}, errors.New("current OpenCloud recurring invoice preview is invalid")
+	currentRecurringTotal := recurringTotal
+	if request.Quantity != item.Quantity {
+		currentRecurringInvoice, err := previewOpenCloudRecurringInvoice(ctx, sub.ID, item.ID, item.Quantity)
+		if err != nil {
+			return OpenCloudSubscriptionQuantityPreviewReply{}, fmt.Errorf("preview current OpenCloud recurring invoice: %w", err)
+		}
+		currentRecurringTotal, _ = openCloudRecurringAmount(currentRecurringInvoice)
+		if currentRecurringTotal < 0 {
+			return OpenCloudSubscriptionQuantityPreviewReply{}, errors.New("current OpenCloud recurring invoice preview is invalid")
+		}
 	}
 
 	return OpenCloudSubscriptionQuantityPreviewReply{
