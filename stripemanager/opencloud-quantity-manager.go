@@ -37,7 +37,7 @@ type OpenCloudSubscriptionQuantityPreviewReply struct {
 	IntervalCount         int64  `json:"intervalCount" validate:"gte=1"`
 	IsTrialing            bool   `json:"isTrialing"`
 	DueToday              int64  `json:"dueToday" validate:"gte=0"`
-	CurrentRecurringTotal int64  `json:"currentRecurringTotal,omitempty" validate:"gte=0"`
+	CurrentRecurringTotal int64  `json:"currentRecurringTotal" validate:"gte=0"`
 	RecurringTotal        int64  `json:"recurringTotal" validate:"gte=0"`
 	RecurringTax          int64  `json:"recurringTax" validate:"gte=0"`
 	CurrentPeriodEnd      int64  `json:"currentPeriodEnd" validate:"gte=1"`
@@ -128,16 +128,13 @@ func (paymentHandler *PaymentHandler) PreviewOpenCloudSubscriptionQuantity(
 		return OpenCloudSubscriptionQuantityPreviewReply{}, errors.New("OpenCloud recurring invoice preview is invalid")
 	}
 
-	var currentRecurringTotal int64
-	if request.Quantity < item.Quantity {
-		currentRecurringInvoice, err := previewOpenCloudRecurringInvoice(ctx, sub.ID, item.ID, item.Quantity)
-		if err != nil {
-			return OpenCloudSubscriptionQuantityPreviewReply{}, fmt.Errorf("preview current OpenCloud recurring invoice: %w", err)
-		}
-		currentRecurringTotal, _ = openCloudRecurringAmount(currentRecurringInvoice)
-		if currentRecurringTotal < 0 {
-			return OpenCloudSubscriptionQuantityPreviewReply{}, errors.New("current OpenCloud recurring invoice preview is invalid")
-		}
+	currentRecurringInvoice, err := previewOpenCloudRecurringInvoice(ctx, sub.ID, item.ID, item.Quantity)
+	if err != nil {
+		return OpenCloudSubscriptionQuantityPreviewReply{}, fmt.Errorf("preview current OpenCloud recurring invoice: %w", err)
+	}
+	currentRecurringTotal, _ := openCloudRecurringAmount(currentRecurringInvoice)
+	if currentRecurringTotal < 0 {
+		return OpenCloudSubscriptionQuantityPreviewReply{}, errors.New("current OpenCloud recurring invoice preview is invalid")
 	}
 
 	return OpenCloudSubscriptionQuantityPreviewReply{
